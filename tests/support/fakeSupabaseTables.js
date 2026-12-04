@@ -82,6 +82,7 @@ export function createFakeSupabaseTables(initial = {}) {
       lte() { return api; },
       limit() { return api; },
       eq(col, val) { filters.push([col, val]); return api; },
+      neq(col, val) { filters.push([col, val, (a, b) => a != null && a !== b]); return api; },
       update(p) { mode = "update"; payload = p; return api; },
       insert(p) { mode = "insert"; payload = p; return api; },
       upsert(p, opts) { mode = "upsert"; payload = p; upsertConflictCol = opts?.onConflict || null; return api; },

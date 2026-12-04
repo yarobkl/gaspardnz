@@ -31,7 +31,7 @@ const AdminCRM = ({ user }) => {
   const canEdit = hasPermission("admin", user?.role || user?.permission);
   const [leads, setLeads] = useState([]);
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("all");
+  const [status, setStatus] = useState("active");
   const [selected, setSelected] = useState(null);
   const [note, setNote] = useState("");
   const [noteSaving, setNoteSaving] = useState(false);
@@ -54,7 +54,7 @@ const AdminCRM = ({ user }) => {
   const patch = async (id, values) => {
     try {
       const updated = await updateLead(id, values);
-      setLeads((rows) => rows.map((row) => row.id === id ? { ...row, ...updated } : row));
+      setLeads((rows) => rows.map((row) => row.id === id ? { ...row, ...updated } : row).filter((row) => status === "all" || (status === "active" ? row.status !== "archived" : row.status === status)));
       if (selected?.id === id) setSelected((current) => ({ ...current, ...updated }));
       setToast("Modification enregistrée en temps réel.");
       setTimeout(() => setToast(""), 2200);
@@ -100,7 +100,7 @@ const AdminCRM = ({ user }) => {
         <article className="gnz-kpi-card"><span className="gnz-kpi-label">Emailing autorisé</span><div className="gnz-kpi-value">{stats.marketing || 0}</div><div className="gnz-kpi-sub">Contacts opt-in dans la vue</div></article>
       </div>
 
-      <div className="gnz-toolbar"><input className="gnz-input" placeholder="Rechercher nom, email, téléphone…" value={search} onChange={(e) => setSearch(e.target.value)} /><select className="gnz-select" value={status} onChange={(e) => setStatus(e.target.value)}><option value="all">Tous les statuts</option>{STATUS.map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></div>
+      <div className="gnz-toolbar"><input className="gnz-input" placeholder="Rechercher nom, email, téléphone…" value={search} onChange={(e) => setSearch(e.target.value)} /><select className="gnz-select" value={status} onChange={(e) => setStatus(e.target.value)}><option value="active">Hors archives</option><option value="all">Tous les statuts</option>{STATUS.map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></div>
 
       <div className="gnz-split">
         <article className="gnz-card">

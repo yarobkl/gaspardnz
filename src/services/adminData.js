@@ -74,7 +74,8 @@ export async function listLeads({ status = "all", search = "", limit = 100 } = {
     .select("id,full_name,email,phone,request_type,message,source,channel,campaign,status,estimated_value,currency,assigned_to,metadata,marketing_consent,marketing_consent_at,tags,last_contacted_at,next_follow_up_at,created_at,updated_at")
     .order("created_at", { ascending: false })
     .limit(limit);
-  if (status !== "all") query = query.eq("status", status);
+  if (status === "active") query = query.neq("status", "archived");
+  else if (status !== "all") query = query.eq("status", status);
   if (search.trim()) {
     const q = search.trim().replace(/[,%()]/g, " ");
     query = query.or(`full_name.ilike.%${q}%,email.ilike.%${q}%,phone.ilike.%${q}%`);
@@ -108,6 +109,7 @@ const bookingDetailColumns = "id,lead_id,customer_id,provider,external_id,status
 
 export async function listRecentBookingActivity(limit = 6) {
   const { data, error } = await supabase.from("bookings").select(bookingDetailColumns)
+    .or("metadata->>internal_test.is.null,metadata->>internal_test.neq.true")
     .order("updated_at", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }).limit(limit);
   if (error) throw error;
   return data || [];
@@ -129,7 +131,7 @@ export async function listBookings(limit = 100) {
   ]);
   const failed = groups.find(({ error }) => error);
   if (failed) throw failed.error;
-  return groups.flatMap(({ data }) => data || []);
+  return groups.flatMap(({ data }) => data || []).filter((row) => row.metadata?.internal_test !== true);
 }
 
 export async function updateBooking(id, patch) {
