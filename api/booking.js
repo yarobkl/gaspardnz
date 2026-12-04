@@ -1,7 +1,11 @@
 import nodemailer from "nodemailer";
+import getRawBody from "raw-body";
+import calcomWebhook from "./_lib/calcom-webhook.js";
 import { createClient } from "@supabase/supabase-js";
 import { consumePersistentRateLimit } from "./send-email.js";
 import { notifyBookingTeam } from "./_lib/booking-notifications.js";
+
+export const config = { api: { bodyParser: false } };
 
 const SUPABASE_URL = process.env.SUPABASE_URL || "https://imvjudhhtcdmtyhfhksm.supabase.co";
 const clean = (value, max = 2000) => String(value ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
@@ -120,7 +124,20 @@ export default async function handler(req, res) {
   if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return json(res, 503, { error: "Service indisponible" });
   const client = db();
   try {
-    const route = clean(req.query?.route || req.body?.route, 30);
+    const queryRoute = clean(req.query?.route, 30);
+    if (queryRoute === "calcom-webhook") return await calcomWebhook(req, res);
+    if (req.method === "POST" && !req.body) {
+      try {
+        const raw = await getRawBody(req, { limit: "256kb" });
+        req.body = raw.length ? JSON.parse(raw.toString("utf8")) : {};
+      } catch {
+        return json(res, 400, { error: "Données de réservation invalides" });
+      }
+      if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+        return json(res, 400, { error: "Données de réservation invalides" });
+      }
+    }
+    const route = queryRoute || clean(req.body?.route, 30);
     if (route === "availability") return await availability(req, res, client);
     if (route === "request") return await requestBooking(req, res, client);
     if (route === "confirm") return await confirmBooking(req, res, client);

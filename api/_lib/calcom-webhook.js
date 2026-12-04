@@ -1,9 +1,8 @@
 import getRawBody from "raw-body";
 import { adminDb, createTransporter } from "../send-email.js";
-import { parseCalComEvent, validCalComSignature } from "../_lib/calcom-event.js";
-import { notifyBookingTeam } from "../_lib/booking-notifications.js";
+import { parseCalComEvent, validCalComSignature } from "./calcom-event.js";
+import { notifyBookingTeam } from "./booking-notifications.js";
 
-export const config = { api: { bodyParser: false } };
 const zone = { timeZone: "Europe/Paris" };
 
 export default async function handler(req, res) {
