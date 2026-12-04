@@ -1,13 +1,36 @@
+import { Capacitor, CapacitorHttp } from "@capacitor/core";
+
+const BOOKING_API_PATH = "/api/booking";
+const GNZ_ORIGIN = "https://gaspardnz.style";
+
+function decodeNativeResponse(data) {
+  if (typeof data !== "string") return data || {};
+  try { return JSON.parse(data); } catch { return {}; }
+}
+
+async function callBookingAPI(route, values, unavailableMessage) {
+  const path = `${BOOKING_API_PATH}?route=${route}`;
+  const method = values ? "POST" : "GET";
+  const headers = values ? { "Content-Type": "application/json" } : {};
+  let status, payload;
+  if (Capacitor.isNativePlatform()) {
+    const response = await CapacitorHttp.request({ url: `${GNZ_ORIGIN}${path}`, method, headers, ...(values ? { data: values } : {}), connectTimeout: 10000, readTimeout: 20000 });
+    status = response.status;
+    payload = decodeNativeResponse(response.data);
+  } else {
+    const response = await fetch(path, { method, headers, ...(values ? { body: JSON.stringify(values) } : {}) });
+    status = response.status;
+    payload = await response.json().catch(() => ({}));
+  }
+  if (status < 200 || status >= 300) throw new Error(payload?.error || unavailableMessage);
+  return payload;
+}
+
 export async function listBookingAvailability() {
-  const response = await fetch("/api/booking?route=availability");
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error || "Disponibilités indisponibles");
+  const payload = await callBookingAPI("availability", null, "Disponibilités indisponibles");
   return payload.availability || [];
 }
 
 export async function requestBooking(values) {
-  const response = await fetch("/api/booking?route=request", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(values) });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error || "Impossible d’envoyer la demande");
-  return payload;
+  return callBookingAPI("request", values, "Impossible d’envoyer la demande");
 }

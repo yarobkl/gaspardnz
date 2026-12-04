@@ -1,9 +1,10 @@
 import nodemailer from "nodemailer";
+import { createHash, timingSafeEqual } from "node:crypto";
 import getRawBody from "raw-body";
 import calcomWebhook from "./_lib/calcom-webhook.js";
 import { createClient } from "@supabase/supabase-js";
 import { consumePersistentRateLimit } from "./send-email.js";
-import { notifyBookingTeam } from "./_lib/booking-notifications.js";
+import { attemptShowroomNotice } from "./_lib/booking-notifications.js";
 
 export const config = { api: { bodyParser: false } };
 
@@ -12,6 +13,94 @@ const clean = (value, max = 2000) => String(value ?? "").replace(/[\u0000-\u001f
 const json = (res, status, payload) => res.status(status).setHeader("Cache-Control", "no-store").json(payload);
 const db = () => createClient(SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 const validEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || "").trim());
+
+const showroomRecipients = () => ({
+  from: process.env.EMAIL_FROM,
+  to: process.env.GASPARD_BOOKING_EMAIL || "gaspardnz.contact@gmail.com",
+  cc: process.env.ADMIN_BOOKING_EMAIL || "eliebakala@gmail.com",
+});
+
+async function logShowroomNotification(client, job, outcome) {
+  if (!["sent", "failed", "uncertain"].includes(outcome.state)) return;
+  const now = new Date().toISOString();
+  const { error } = await client.from("email_messages").insert({
+    provider: "smtp", recipient: showroomRecipients().to, subject: "Nouvelle demande showroom",
+    template_key: "showroom_booking_request", booking_id: job.booking_id,
+    status: outcome.state === "sent" ? "sent" : "failed",
+    metadata: { cc_expected: true, attempts: job.attempts, outcome: outcome.state },
+    provider_message_id: outcome.provider_message_id || null,
+    sent_at: outcome.state === "sent" ? now : null,
+    failed_at: outcome.state === "sent" ? null : now,
+    error_message: outcome.last_error || null,
+  });
+  if (error) console.error("Booking email journal unavailable", error.code);
+}
+
+async function finishShowroomNotification(client, job, outcome) {
+  const now = new Date();
+  const { data, error } = await client.from("showroom_notification_outbox").update({
+    ...outcome, claim_token: null, lease_until: null, updated_at: now.toISOString(),
+    ...(outcome.state === "retry" ? { next_attempt_at: new Date(now.getTime() + 15 * 60 * 1000).toISOString() } : {}),
+  }).eq("booking_id", job.booking_id).eq("state", "sending").eq("claim_token", job.claim_token)
+    .select("booking_id").maybeSingle();
+  if (error) throw error;
+  if (data) await logShowroomNotification(client, job, outcome);
+  return Boolean(data && outcome.state === "sent");
+}
+
+async function deliverShowroomNotification(client, job, bookingDetails) {
+  const { data: row, error } = await client.from("bookings")
+    .select("id,provider,status,starts_at,notes,metadata,leads(full_name,email,phone)")
+    .eq("id", job.booking_id).maybeSingle();
+  if (error) throw error;
+  if (!row || row.provider !== "gaspardnz" || row.status !== "requested" || row.metadata?.internal_test === true) {
+    return await finishShowroomNotification(client, job, { state: "skipped" });
+  }
+  const start = new Date(row.starts_at);
+  const date = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", dateStyle: "long" }).format(start);
+  const time = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" }).format(start);
+  const ready = Boolean(process.env.EMAIL_FROM && process.env.EMAIL_PASSWORD && process.env.SMTP_HOST && process.env.SMTP_PORT);
+  const transporter = ready ? nodemailer.createTransport({
+    host: process.env.SMTP_HOST, port: Number(process.env.SMTP_PORT),
+    secure: process.env.SMTP_SECURE === "true" || Number(process.env.SMTP_PORT) === 465,
+    auth: { user: process.env.EMAIL_FROM, pass: process.env.EMAIL_PASSWORD },
+    connectionTimeout: 5000, greetingTimeout: 5000, socketTimeout: 8000,
+  }) : null;
+  const outcome = await attemptShowroomNotice({
+    booking: { id: row.id, name: row.leads?.full_name, email: row.leads?.email, phone: row.leads?.phone,
+      date, time, status: row.status, project: bookingDetails?.project, need: bookingDetails?.need || row.notes },
+    job, addresses: showroomRecipients(), send: transporter ? (message) => transporter.sendMail(message) : null,
+  });
+  return await finishShowroomNotification(client, job, outcome);
+}
+
+async function drainShowroomNotifications(client, bookingId = null, bookingDetails) {
+  const { data: jobs, error } = await client.rpc("claim_showroom_notifications", { p_booking_id: bookingId, p_limit: bookingId ? 1 : 3 });
+  if (error) throw error;
+  const outcomes = await Promise.allSettled((jobs || []).map((job) => deliverShowroomNotification(client, job, bookingDetails)));
+  if (outcomes.some((result) => result.status === "rejected")) console.error("Booking notification outbox unavailable");
+  return { processed: outcomes.length, sent: outcomes.filter((result) => result.status === "fulfilled" && result.value).length };
+}
+
+async function runShowroomNotificationCron(req, res, client) {
+  if (req.method !== "GET") return json(res, 405, { error: "Method not allowed" });
+  const secret = process.env.CRON_SECRET;
+  const digest = (value) => createHash("sha256").update(value).digest();
+  const header = req.headers.authorization;
+  if (!secret || typeof header !== "string" || !timingSafeEqual(digest(header), digest(`Bearer ${secret}`))) {
+    return json(res, 401, { error: "Relance planifiée non autorisée" });
+  }
+  // An expired lease may have passed DATA before the function stopped.
+  // Never resend an indeterminate delivery automatically.
+  const expired = { state: "uncertain", last_error: "Envoi interrompu ; état à vérifier avant toute relance." };
+  const { data, error } = await client.from("showroom_notification_outbox")
+    .update({ ...expired, claim_token: null, lease_until: null, updated_at: new Date().toISOString() })
+    .eq("state", "sending").lt("lease_until", new Date().toISOString())
+    .select("booking_id,attempts");
+  if (error) throw error;
+  await Promise.all((data || []).map((job) => logShowroomNotification(client, job, expired)));
+  return json(res, 200, await drainShowroomNotifications(client));
+}
 
 async function getAdmin(req, client) {
   const token = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
@@ -64,29 +153,12 @@ async function requestBooking(req, res, client) {
     if (!result.ok) return json(res, 503, { error: "Protection anti-abus temporairement indisponible" });
     if (!result.allowed) return json(res, 429, { error: "Trop de demandes, réessayez plus tard" });
   }
-  const { data, error } = await client.rpc("create_booking_request", { p_full_name: fields.full_name, p_email: fields.email, p_phone: fields.phone || null, p_project: fields.project || null, p_need: fields.need || null, p_service_date: fields.service_date, p_slot: fields.slot });
-  if (error || !data?.ok) return json(res, 409, { error: data?.error || "Ce créneau n’est plus disponible" });
-  const gaspard = process.env.GASPARD_BOOKING_EMAIL || "gaspardnz.contact@gmail.com";
-  const admin = process.env.ADMIN_BOOKING_EMAIL || "eliebakala@gmail.com";
-  const ready = Boolean(process.env.EMAIL_FROM && process.env.EMAIL_PASSWORD && process.env.SMTP_HOST && process.env.SMTP_PORT);
+  const { data, error } = await client.rpc("create_showroom_booking_with_notification", { p_full_name: fields.full_name, p_email: fields.email, p_phone: fields.phone || null, p_project: fields.project || null, p_need: fields.need || null, p_service_date: fields.service_date, p_slot: fields.slot });
+  if (error) return json(res, 503, { error: "Demandes showroom temporairement indisponibles" });
+  if (!data?.ok) return json(res, 409, { error: data?.error || "Ce créneau n’est plus disponible" });
   let notificationSent = false;
   try {
-    const transporter = ready ? nodemailer.createTransport({ host: process.env.SMTP_HOST, port: Number(process.env.SMTP_PORT), secure: process.env.SMTP_SECURE === "true" || Number(process.env.SMTP_PORT) === 465, auth: { user: process.env.EMAIL_FROM, pass: process.env.EMAIL_PASSWORD } }) : null;
-    notificationSent = await notifyBookingTeam({
-      booking: { name: fields.full_name, email: fields.email, phone: fields.phone, date: fields.service_date, time: fields.slot, status: "requested", project: fields.project, need: fields.need },
-      addresses: { from: process.env.EMAIL_FROM, to: gaspard, cc: admin },
-      send: transporter ? (message) => transporter.sendMail(message) : null,
-      record: async (result) => {
-        const now = new Date().toISOString();
-        const { error: logError } = await client.from("email_messages").insert({
-          provider: "smtp", recipient: gaspard, subject: "Nouvelle demande showroom",
-          template_key: "showroom_booking_request", metadata: { booking_id: data.booking_id, cc_expected: Boolean(admin) },
-          sent_at: result.status === "sent" ? now : null,
-          failed_at: result.status === "failed" ? now : null, ...result,
-        });
-        if (logError) console.error("Booking email journal unavailable", logError.code);
-      },
-    });
+    notificationSent = (await drainShowroomNotifications(client, data.booking_id, fields)).sent === 1;
   } catch {
     // Une demande déjà enregistrée ne doit pas être dupliquée si le mail échoue.
     console.error("Booking notification unavailable");
@@ -126,6 +198,7 @@ export default async function handler(req, res) {
   try {
     const queryRoute = clean(req.query?.route, 30);
     if (queryRoute === "calcom-webhook") return await calcomWebhook(req, res);
+    if (queryRoute === "notifications-cron") return await runShowroomNotificationCron(req, res, client);
     if (req.method === "POST" && !req.body) {
       try {
         const raw = await getRawBody(req, { limit: "256kb" });

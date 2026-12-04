@@ -3,6 +3,9 @@ const safe = (value, limit = 160) => String(value ?? "").replace(/[\r\n\x00-\x1f
 export function bookingNotice(booking, { from, to, cc }) {
   const name = safe(booking.name) || "Non précisé";
   const confirmed = booking.status === "confirmed";
+  const bookingLink = !confirmed && booking.status === "requested" &&
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(booking.id || "")
+    ? new URL(`/admin/bookings?booking=${encodeURIComponent(booking.id)}`, "https://gaspardnz.style").href : null;
   return {
     from, to, cc,
     ...(booking.email ? { replyTo: safe(booking.email, 320) } : {}),
@@ -15,6 +18,7 @@ export function bookingNotice(booking, { from, to, cc }) {
       ...(booking.project ? [`Projet : ${safe(booking.project)}`] : []),
       ...(booking.need ? [`Besoin : ${safe(booking.need, 1800)}`] : []),
       ...(booking.phone ? [`Téléphone : ${safe(booking.phone, 80)}`] : []),
+      ...(bookingLink ? ["", `Gérer cette demande (connexion administrateur requise) : ${bookingLink}`] : []),
     ].join("\n"),
   };
 }
@@ -35,4 +39,58 @@ export async function notifyBookingTeam({ booking, addresses, send, record }) {
   const status = failed.length ? "failed" : "sent";
   await record({ status, provider_message_id: result?.messageId || null, ...(failed.length ? { error_message: "SMTP n’a pas accepté tous les destinataires" } : {}) });
   return status === "sent";
+}
+
+const emailKey = (value) => String(value ?? "").trim().toLowerCase();
+const mailbox = /^[^\s<>,@]+@[^\s<>,@]+\.[^\s<>,@]+$/;
+const smtpCode = (error) => Number(error?.responseCode || 0);
+const preData = (error) => /^(CONN|EHLO|HELO|AUTH(?: .*)?|MAIL FROM|RCPT TO|STARTTLS)$/i.test(String(error?.command || ""));
+
+export async function attemptShowroomNotice({ booking, job, addresses, send }) {
+  const roles = { primary: emailKey(addresses.to), copy: emailKey(addresses.cc) };
+  const wanted = job.pending_targets;
+  const failed = [...(job.failed_targets || [])];
+  if (!send || !mailbox.test(emailKey(addresses.from)) || wanted.some((role) => !mailbox.test(roles[role] || ""))) {
+    return { state: "failed", pending_targets: [], failed_targets: [...failed, ...wanted],
+      last_error: "Expéditeur ou destinataire SMTP non configuré." };
+  }
+  const envelope = { from: addresses.from, to: [...new Set(wanted.map((role) => roles[role]))] };
+  const mail = { ...bookingNotice(booking, addresses), envelope,
+    messageId: `<showroom-${job.booking_id}@gaspardnz.style>` };
+  let result;
+  try {
+    result = await send(mail);
+  } catch (error) {
+    const code = smtpCode(error);
+    const transient = code >= 400 && code < 500;
+    const unreachable = preData(error) && ["ECONNECTION", "ETIMEDOUT", "ESOCKET", "EDNS"].includes(error?.code);
+    if ((transient || unreachable) && job.attempts < 3) {
+      return { state: "retry", pending_targets: wanted, failed_targets: failed,
+        last_error: transient ? `Refus SMTP temporaire (${code}).` : "Connexion SMTP temporairement indisponible avant envoi." };
+    }
+    if ((code >= 500 && code < 600) || preData(error) || transient) {
+      return { state: "failed", pending_targets: [], failed_targets: [...failed, ...wanted],
+        last_error: code === 535 || error?.code === "EAUTH" ? "Authentification SMTP refusée." : "Envoi SMTP refusé." };
+    }
+    return { state: "uncertain", pending_targets: wanted, failed_targets: failed,
+      last_error: "Réponse SMTP indéterminée ; aucun renvoi automatique pour éviter un doublon." };
+  }
+  const accepted = new Set((result?.accepted || []).map(emailKey));
+  const rejected = new Set((result?.rejected || []).map(emailKey));
+  const retry = [];
+  const unknown = [];
+  for (const role of wanted) {
+    if (accepted.has(roles[role])) continue;
+    if (!rejected.has(roles[role])) { unknown.push(role); continue; }
+    const code = smtpCode((result.rejectedErrors || []).find((error) => emailKey(error.recipient) === roles[role]));
+    if (code >= 400 && code < 500 && job.attempts < 3) retry.push(role);
+    else failed.push(role);
+  }
+  const state = unknown.length ? "uncertain" : retry.length ? "retry" : failed.length ? "failed" : "sent";
+  return {
+    state, pending_targets: [...retry, ...unknown], failed_targets: failed,
+    last_error: state === "sent" ? null : state === "uncertain" ? "Réponse SMTP indéterminée ; aucun renvoi automatique pour éviter un doublon."
+      : state === "retry" ? "Refus SMTP temporaire pour un destinataire." : "SMTP n’a pas accepté tous les destinataires.",
+    provider_message_id: result?.messageId || job.provider_message_id || null,
+  };
 }
