@@ -57,9 +57,9 @@ export async function getDashboardData(days = 7) {
   };
 }
 
-export function subscribeDashboard(onChange) {
+export function subscribeDashboard(onChange, channelName = "gnz-admin-dashboard") {
   const channel = supabase
-    .channel("gnz-admin-dashboard")
+    .channel(channelName)
     .on("postgres_changes", { event: "*", schema: "public", table: "leads" }, onChange)
     .on("postgres_changes", { event: "*", schema: "public", table: "bookings" }, onChange)
     .on("postgres_changes", { event: "*", schema: "public", table: "email_messages" }, onChange)
@@ -104,14 +104,32 @@ export async function addLeadNote(leadId, body) {
   return data;
 }
 
-export async function listBookings(limit = 100) {
-  const { data, error } = await supabase
-    .from("bookings")
-    .select("id,lead_id,customer_id,provider,external_id,status,starts_at,ends_at,title,notes,source,metadata,created_at,updated_at,leads(full_name,email,phone)")
-    .order("starts_at", { ascending: true, nullsFirst: false })
-    .limit(limit);
+const bookingDetailColumns = "id,lead_id,customer_id,provider,external_id,status,starts_at,ends_at,title,notes,source,metadata,created_at,updated_at,leads(full_name,email,phone)";
+
+export async function listRecentBookingActivity(limit = 6) {
+  const { data, error } = await supabase.from("bookings").select(bookingDetailColumns)
+    .order("updated_at", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }).limit(limit);
   if (error) throw error;
   return data || [];
+}
+
+export async function getBookingById(id) {
+  const { data, error } = await supabase.from("bookings").select(bookingDetailColumns).eq("id", id).maybeSingle();
+  if (error) throw error;
+  return data || null;
+}
+
+export async function listBookings(limit = 100) {
+  const now = new Date().toISOString();
+  const query = () => supabase.from("bookings").select(bookingDetailColumns);
+  const groups = await Promise.all([
+    query().gte("starts_at", now).order("starts_at", { ascending: true }).limit(limit),
+    query().lt("starts_at", now).order("starts_at", { ascending: false }).limit(limit),
+    query().is("starts_at", null).order("created_at", { ascending: false }).limit(limit),
+  ]);
+  const failed = groups.find(({ error }) => error);
+  if (failed) throw failed.error;
+  return groups.flatMap(({ data }) => data || []);
 }
 
 export async function updateBooking(id, patch) {

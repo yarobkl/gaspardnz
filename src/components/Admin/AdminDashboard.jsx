@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { getDashboardData, subscribeDashboard } from "../../services/adminData.js";
+import { getDashboardData, listRecentBookingActivity, subscribeDashboard } from "../../services/adminData.js";
+import { bookingActivityItem } from "./bookingActivity.js";
+import { getAdminPriorities } from "../../services/adminPriorities.js";
 import { getEmailSummary, getReportingData } from "../../services/adminReporting.js";
 import "../../styles/admin-v2.css";
 import { requestTypeLabel } from "../../utils/requestTypes.js";
@@ -20,7 +22,7 @@ function Kpi({ label, value, trend, sub, onClick }) {
       // role="button" promet Entrée/Espace au clavier : sans ce gestionnaire,
       // la carte prenait le focus mais ne réagissait à aucune touche.
       onKeyDown={onClick ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onClick(); } } : undefined}>
-      <div className="gnz-kpi-top"><span className="gnz-kpi-label">{label}</span><Trend value={trend} /></div>
+      <div className="gnz-kpi-top"><span className="gnz-kpi-label">{label}</span>{trend !== undefined && <Trend value={trend} />}</div>
       <div className="gnz-kpi-value">{value}</div>
       <div className="gnz-kpi-sub">{sub}</div>
     </article>
@@ -75,6 +77,10 @@ const integrationLabel = (provider) => ({
 }[provider] || provider);
 
 const AdminDashboard = ({ onNavigate }) => {
+  const [priorities, setPriorities] = useState(null);
+  const [bookingActivity, setBookingActivity] = useState(null);
+  const [bookingActivityFailed, setBookingActivityFailed] = useState(false);
+  const [showStats, setShowStats] = useState(false);
   const [days, setDays] = useState(7);
   const [data, setData] = useState(null);
   const [reporting, setReporting] = useState(null);
@@ -101,10 +107,29 @@ const AdminDashboard = ({ onNavigate }) => {
     }
   }, [days]);
 
-  useEffect(() => { load(); }, [load]);
-  useEffect(() => subscribeDashboard(() => load({ quiet: true })), [load]);
+  useEffect(() => {
+    if (!showStats) return undefined;
+    load();
+    return subscribeDashboard(() => load({ quiet: true }));
+  }, [load, showStats]);
 
-  if (loading && !data) return <div className="gnz-card"><div className="gnz-empty-state">Chargement des données réelles…</div></div>;
+  useEffect(() => {
+    let active = true;
+    let timer;
+    const fetchPriorities = () => {
+      getAdminPriorities().then((result) => { if (active) setPriorities(result); })
+        .catch(() => { if (active) setPriorities({}); });
+      listRecentBookingActivity().then((rows) => { if (active) { setBookingActivity(rows.map(bookingActivityItem)); setBookingActivityFailed(false); } })
+        .catch(() => { if (active) setBookingActivityFailed(true); });
+    };
+    fetchPriorities();
+    const unsubscribe = subscribeDashboard(() => {
+      clearTimeout(timer);
+      timer = setTimeout(fetchPriorities, 300);
+    }, "gnz-admin-priorities");
+    return () => { active = false; clearTimeout(timer); unsubscribe(); };
+  }, []);
+  const priorityValue = (key) => priorities?.[key] == null ? "—" : fmt.format(priorities[key]);
 
   const k = data?.current || {};
   const changes = data?.changes || {};
@@ -117,9 +142,51 @@ const AdminDashboard = ({ onNavigate }) => {
       <div className="gnz-page-heading">
         <div>
           <h1>Tableau de bord</h1>
-          <p>Vue opérationnelle de GaspardNZ. Les valeurs ci-dessous proviennent de la base réelle.</p>
+          <p>Les demandes et rendez-vous à traiter en premier.</p>
         </div>
         <div className="gnz-page-actions">
+          <button className="gnz-secondary-button" onClick={() => { if (showStats) load(); getAdminPriorities().then(setPriorities).catch(() => setPriorities({})); listRecentBookingActivity().then((rows) => { setBookingActivity(rows.map(bookingActivityItem)); setBookingActivityFailed(false); }).catch(() => setBookingActivityFailed(true)); }}>Actualiser</button>
+        </div>
+      </div>
+
+      {error && <div className="gnz-alert gnz-alert-error">{error}</div>}
+
+      <section aria-labelledby="gnz-priorities">
+        <h2 id="gnz-priorities" style={{ margin: "8px 0 12px" }}>À traiter en priorité</h2>
+        <div className="gnz-kpi-grid" aria-busy={!priorities}>
+          <Kpi label="Nouvelles demandes" value={priorityValue("requests")} sub="Prospects pas encore traités" onClick={() => onNavigate?.("crm")} />
+          <Kpi label="Rendez-vous à confirmer" value={priorityValue("pending")} sub="Demandes à venir, ou à planifier" onClick={() => onNavigate?.("bookings")} />
+          <Kpi label="Prochains rendez-vous" value={priorityValue("upcoming")} sub="Confirmés dans les 7 prochains jours" onClick={() => onNavigate?.("bookings")} />
+          <Kpi label="Mails en échec" value={priorityValue("failed")} sub="Échecs et rejets non archivés, 7 derniers jours" onClick={() => onNavigate?.("emails")} />
+        </div>
+        {priorities && Object.values(priorities).some((value) => value == null) && <p className="gnz-muted">Certains indicateurs sont indisponibles pour le moment.</p>}
+        {priorities && Object.keys(priorities).length === 0 && <p className="gnz-muted">Les indicateurs sont indisponibles pour le moment.</p>}
+      </section>
+
+      <section className="gnz-card" aria-labelledby="gnz-booking-activity" style={{ marginTop: 16 }}>
+        <header className="gnz-card-header"><div className="gnz-card-title">
+          <h2 id="gnz-booking-activity" style={{ margin: 0 }}>Activité des rendez-vous</h2>
+          <span>Les dernières demandes et mises à jour</span>
+        </div></header>
+        <div className="gnz-card-body">
+          {bookingActivityFailed && <p role="status">Activité des rendez-vous momentanément indisponible.</p>}
+          {bookingActivity?.length ? <ul className="gnz-activity-list" style={{ listStyle: "none", padding: 0, margin: 0 }}>
+            {bookingActivity.map((item) => <li className="gnz-activity-item" key={item.id}>
+              <span className="gnz-activity-bullet" aria-hidden="true" />
+              <div className="gnz-activity-copy">
+                <strong>{item.name}</strong>
+                <span>{item.label}{item.start ? ` · ${new Date(item.start).toLocaleString("fr-FR", { timeZone: "Europe/Paris", dateStyle: "medium", timeStyle: "short" })}` : ""}</span>
+                <span>{[item.phone, item.email].filter(Boolean).join(" · ") || "Coordonnées non renseignées"}</span>
+              </div>
+              {item.href && <a className="gnz-secondary-button" href={item.href} aria-label={`Ouvrir le rendez-vous de ${item.name}`}>Ouvrir</a>}
+            </li>)}
+          </ul> : !bookingActivityFailed && <p>{bookingActivity ? "Aucun rendez-vous récent." : "Chargement des rendez-vous…"}</p>}
+        </div>
+      </section>
+
+      <details className="gnz-card" style={{ marginTop: 16, padding: 16 }} onToggle={(event) => setShowStats(event.currentTarget.open)}>
+        <summary style={{ cursor: "pointer", fontWeight: 700 }}>Trafic, acquisition et performance</summary>
+        <div className="gnz-page-actions" style={{ margin: "14px 0" }}>
           <span className="gnz-live-pill"><span className="gnz-live-dot" />{fmt.format(data?.activeVisitors || 0)} actif{data?.activeVisitors === 1 ? "" : "s"} · 5 min</span>
           <select className="gnz-select" value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Période">
             <option value={1}>Aujourd'hui / 24 h</option>
@@ -127,12 +194,8 @@ const AdminDashboard = ({ onNavigate }) => {
             <option value={30}>30 derniers jours</option>
             <option value={90}>90 derniers jours</option>
           </select>
-          <button className="gnz-secondary-button" onClick={() => load()}>Actualiser</button>
         </div>
-      </div>
-
-      {error && <div className="gnz-alert gnz-alert-error">{error}</div>}
-
+        {loading && !data && <p className="gnz-muted">Chargement des statistiques…</p>}
       <section className="gnz-kpi-grid" aria-label="Indicateurs principaux">
         <Kpi label="Visiteurs uniques" value={fmt.format(k.visitors || 0)} trend={changes.visitors} sub="Visiteurs identifiés sur la période" onClick={() => onNavigate?.("analytics")} />
         <Kpi label="Demandes reçues" value={fmt.format(k.leads || 0)} trend={changes.leads} sub="Prospects réellement créés dans le CRM" onClick={() => onNavigate?.("crm")} />
@@ -207,6 +270,7 @@ const AdminDashboard = ({ onNavigate }) => {
           </div>
         </article>
       </section>
+      </details>
     </div>
   );
 };

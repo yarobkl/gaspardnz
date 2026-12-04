@@ -49,6 +49,7 @@ describe("champs date/heure en heure locale (Europe/Paris)", () => {
   it("Réservations : la fiche affiche la même heure que le tableau et relit la saisie telle quelle", async () => {
     const user = userEvent.setup();
     render(<AdminBookings user={{ role: "owner" }} />);
+    await user.selectOptions(screen.getByLabelText("Période des rendez-vous"), "all");
     await user.click(await screen.findByText("Aïcha Benali"));
     const start = screen.getByLabelText("Début");
     expect(start).toHaveValue("2026-09-27T20:45");

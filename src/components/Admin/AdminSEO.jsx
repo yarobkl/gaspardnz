@@ -82,6 +82,13 @@ export default function AdminSEO() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || payload.analytics?.error || payload.searchConsole?.error || "Synchronisation Google impossible.");
+      if (payload.partial) {
+        setNotice("Synchronisation partielle.");
+        const detail = payload.analytics?.error ? `Google Analytics : ${payload.analytics.error}` : `Search Console : ${payload.searchConsole?.error}`;
+        await load();
+        setError(detail);
+        return;
+      }
       setNotice(`Synchronisation terminée : ${payload.analytics?.rows || 0} lignes GA4 et ${payload.searchConsole?.rows || 0} lignes Search Console.`);
       await load();
     } catch (e) {
@@ -112,6 +119,8 @@ export default function AdminSEO() {
     acc.durationWeighted += Number(row.metrics?.averageSessionDuration || 0) * Number(row.metrics?.sessions || 0);
     return acc;
   }, { activeUsers:0,newUsers:0,sessions:0,screenPageViews:0,eventCount:0,engagedSessions:0,engagementWeighted:0,durationWeighted:0 }), [analyticsRows]);
+  const hasSearchTotals = !loading && searchRows.some((row) => row.dimension_key === "all");
+  const hasGATotals = !loading && analyticsRows.some((row) => row.dimension_key === "all");
   const realtime = analyticsRows.find((r) => r.dimension_key === "realtime" && r.dimension_value === "all");
   const gaEngagement = gaTotals.sessions ? gaTotals.engagementWeighted / gaTotals.sessions * 100 : 0;
 
@@ -128,12 +137,12 @@ export default function AdminSEO() {
     {!connected && <div className="gnz-alert" style={{ color: "var(--gnz-muted)", border: "1px solid rgba(205,169,75,.16)", background: "rgba(205,169,75,.035)" }}><strong style={{ color: "var(--gnz-gold-soft)" }}>Aucun chiffre Google n'est simulé.</strong><br/>Cliquez sur « Connecter Google », autorisez le compte propriétaire puis lancez la synchronisation. Les données déjà présentes chez Google seront importées dans l'administration.</div>}
 
     <section className="gnz-kpi-grid" style={{ marginTop: 12 }}>
-      <article className="gnz-kpi-card"><span className="gnz-kpi-label">Utilisateurs GA4</span><div className="gnz-kpi-value">{fmt.format(gaTotals.activeUsers)}</div><div className="gnz-kpi-sub">{realtime ? `${fmt.format(realtime.metrics?.activeUsers || 0)} actifs maintenant` : "Google Analytics"}</div></article>
-      <article className="gnz-kpi-card"><span className="gnz-kpi-label">Sessions GA4</span><div className="gnz-kpi-value">{fmt.format(gaTotals.sessions)}</div><div className="gnz-kpi-sub">{fmt.format(gaTotals.screenPageViews)} vues de pages</div></article>
-      <article className="gnz-kpi-card"><span className="gnz-kpi-label">Engagement GA4</span><div className="gnz-kpi-value">{pct(gaEngagement)}</div><div className="gnz-kpi-sub">Pondéré par sessions</div></article>
-      <article className="gnz-kpi-card"><span className="gnz-kpi-label">Clics Google</span><div className="gnz-kpi-value">{fmt.format(searchTotals.clicks)}</div><div className="gnz-kpi-sub">{fmt.format(searchTotals.impressions)} impressions</div></article>
-      <article className="gnz-kpi-card"><span className="gnz-kpi-label">CTR Search</span><div className="gnz-kpi-value">{pct(ctr)}</div><div className="gnz-kpi-sub">Clics / impressions</div></article>
-      <article className="gnz-kpi-card"><span className="gnz-kpi-label">Position moyenne</span><div className="gnz-kpi-value">{position ? position.toFixed(1) : "—"}</div><div className="gnz-kpi-sub">Pondérée par impressions</div></article>
+      <article className="gnz-kpi-card"><span className="gnz-kpi-label">Utilisateurs GA4</span><div className="gnz-kpi-value">{hasGATotals ? fmt.format(gaTotals.activeUsers) : "—"}</div><div className="gnz-kpi-sub">{realtime ? `${fmt.format(realtime.metrics?.activeUsers || 0)} actifs maintenant` : "Google Analytics"}</div></article>
+      <article className="gnz-kpi-card"><span className="gnz-kpi-label">Sessions GA4</span><div className="gnz-kpi-value">{hasGATotals ? fmt.format(gaTotals.sessions) : "—"}</div><div className="gnz-kpi-sub">{hasGATotals ? `${fmt.format(gaTotals.screenPageViews)} vues de pages` : "GA4 non synchronisé sur la période"}</div></article>
+      <article className="gnz-kpi-card"><span className="gnz-kpi-label">Engagement GA4</span><div className="gnz-kpi-value">{hasGATotals ? pct(gaEngagement) : "—"}</div><div className="gnz-kpi-sub">Pondéré par sessions</div></article>
+      <article className="gnz-kpi-card"><span className="gnz-kpi-label">Clics Google</span><div className="gnz-kpi-value">{hasSearchTotals ? fmt.format(searchTotals.clicks) : "—"}</div><div className="gnz-kpi-sub">{hasSearchTotals ? `${fmt.format(searchTotals.impressions)} impressions` : "Search Console non synchronisée sur la période"}</div></article>
+      <article className="gnz-kpi-card"><span className="gnz-kpi-label">CTR Search</span><div className="gnz-kpi-value">{hasSearchTotals ? pct(ctr) : "—"}</div><div className="gnz-kpi-sub">Clics / impressions</div></article>
+      <article className="gnz-kpi-card"><span className="gnz-kpi-label">Position moyenne</span><div className="gnz-kpi-value">{hasSearchTotals && position ? position.toFixed(1) : "—"}</div><div className="gnz-kpi-sub">Pondérée par impressions</div></article>
     </section>
 
     <section className="gnz-section-grid">

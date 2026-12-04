@@ -24,7 +24,7 @@ export function createFakeSupabaseTables(initial = {}) {
     let single = false;
     let selectStr = "*";
 
-    const matches = (row) => filters.every(([col, val]) => row[col] === val);
+    const matches = (row) => filters.every(([col, val, compare = (a, b) => a === b]) => compare(row[col], val));
 
     const embed = (rows) => {
       const spec = NESTED_EMBEDS[table];
@@ -76,8 +76,9 @@ export function createFakeSupabaseTables(initial = {}) {
     const api = {
       select(str) { selectStr = str || "*"; return api; },
       order() { return api; },
-      gte() { return api; },
-      lt() { return api; },
+      gte(col, val) { filters.push([col, val, (a, b) => a != null && a >= b]); return api; },
+      lt(col, val) { filters.push([col, val, (a, b) => a != null && a < b]); return api; },
+      is(col, val) { filters.push([col, val, (a, b) => (a ?? null) === b]); return api; },
       lte() { return api; },
       limit() { return api; },
       eq(col, val) { filters.push([col, val]); return api; },

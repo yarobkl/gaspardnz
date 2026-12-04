@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
-import { listBookings, updateBooking, getIntegrationSettings } from "../../services/adminData.js";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { getBookingById, listBookings, updateBooking, getIntegrationSettings } from "../../services/adminData.js";
 import { supabase } from "../../services/supabaseClient.js";
 import { hasPermission } from "../../services/adminAuth.js";
+import { bookingActivityItem, bookingIdFromSearch } from "./bookingActivity.js";
+import { orderAdminBookings } from "./bookingOrder.js";
 import { fromDateTimeLocal, toDateTimeLocal } from "./dateTimeLocal.js";
 import "../../styles/admin-v2.css";
 
@@ -16,6 +18,9 @@ export default function AdminBookings({ user }) {
   const canEdit = hasPermission("admin", user?.role || user?.permission);
   const [rows, setRows] = useState([]);
   const [selected, setSelected] = useState(null);
+  const [bookingLinkError, setBookingLinkError] = useState("");
+  const detailTitle = useRef(null);
+  const [view, setView] = useState("upcoming");
   const [filter, setFilter] = useState("all");
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -34,8 +39,24 @@ export default function AdminBookings({ user }) {
     finally { setLoading(false); }
   };
   useEffect(() => { load(); }, []);
+  const bookingId = bookingIdFromSearch(typeof window === "undefined" ? "" : window.location.search);
+  useEffect(() => {
+    if (!bookingId) return undefined;
+    let active = true;
+    getBookingById(bookingId)
+      .then((record) => {
+        if (!active) return;
+        if (record) { setView("all"); setSelected(record); }
+        else setBookingLinkError("Ce rendez-vous n’est plus disponible.");
+      })
+      .catch(() => { if (active) setBookingLinkError("Impossible d’ouvrir ce rendez-vous."); });
+    return () => { active = false; };
+  }, [bookingId]);
+  useEffect(() => {
+    if (bookingId && selected?.id === bookingId) detailTitle.current?.focus();
+  }, [bookingId, selected?.id]);
 
-  const visible = useMemo(() => filter === "all" ? rows : rows.filter((r) => r.status === filter), [rows, filter]);
+  const visible = useMemo(() => orderAdminBookings(filter === "all" ? rows : rows.filter((r) => r.status === filter), view), [rows, filter, view]);
   const counts = useMemo(() => Object.fromEntries(STATUSES.map(([key]) => [key, rows.filter((r) => r.status === key).length])), [rows]);
 
   const patch = async (id, values) => {
@@ -78,7 +99,7 @@ export default function AdminBookings({ user }) {
 
   return <div>
     <div className="gnz-page-heading"><div><h1>Réservations</h1><p>Demandes de rendez-vous et rendez-vous confirmés, reliés au CRM et à Calendly.</p></div><div className="gnz-page-actions"><button className="gnz-secondary-button" onClick={load}>Actualiser</button><button className="gnz-primary-button" onClick={syncCalendly} disabled={syncing}>{syncing ? "Synchronisation…" : "Synchroniser Calendly"}</button></div></div>
-    {error && <div className="gnz-alert gnz-alert-error">{error}</div>}
+    {(error || bookingLinkError) && <div className="gnz-alert gnz-alert-error" role="alert">{bookingLinkError || error}</div>}
     <div className={`gnz-alert ${integration?.status === "connected" ? "gnz-alert-success" : ""}`} style={{ marginBottom:12 }}><strong>Calendly : {integration?.status === "connected" ? "connecté" : integration?.status === "error" ? "erreur" : "autorisation requise"}</strong>{integration?.last_sync_at ? ` · Dernière synchro ${new Date(integration.last_sync_at).toLocaleString("fr-FR")}` : ""}{integration?.last_error ? <><br/>{integration.last_error}</> : null}</div>
     <section className="gnz-kpi-grid" style={{ marginBottom: 12 }}>
       <article className="gnz-kpi-card"><span className="gnz-kpi-label">Demandes</span><div className="gnz-kpi-value">{counts.requested || 0}</div><div className="gnz-kpi-sub">À confirmer</div></article>
@@ -86,10 +107,10 @@ export default function AdminBookings({ user }) {
       <article className="gnz-kpi-card"><span className="gnz-kpi-label">Terminées</span><div className="gnz-kpi-value">{counts.completed || 0}</div><div className="gnz-kpi-sub">Rendez-vous réalisés</div></article>
       <article className="gnz-kpi-card"><span className="gnz-kpi-label">Annulées / absents</span><div className="gnz-kpi-value">{(counts.cancelled || 0) + (counts.no_show || 0)}</div><div className="gnz-kpi-sub">À analyser</div></article>
     </section>
-    <div className="gnz-toolbar"><select className="gnz-select" value={filter} onChange={(e) => setFilter(e.target.value)}><option value="all">Tous les statuts</option>{STATUSES.map(([k,l]) => <option key={k} value={k}>{l}</option>)}</select></div>
+    <div className="gnz-toolbar"><select className="gnz-select" aria-label="Période des rendez-vous" value={view} onChange={(e) => setView(e.target.value)}><option value="upcoming">À venir et à planifier</option><option value="history">Historique</option><option value="all">Tous les rendez-vous</option></select><select className="gnz-select" aria-label="Statut des rendez-vous" value={filter} onChange={(e) => setFilter(e.target.value)}><option value="all">Tous les statuts</option>{STATUSES.map(([k,l]) => <option key={k} value={k}>{l}</option>)}</select></div>
     <div className="gnz-split">
       <article className="gnz-card"><div className="gnz-table-wrap gnz-table-wrap--capped"><table className="gnz-table"><thead><tr><th>Client</th><th>Rendez-vous</th><th>Source</th><th>Statut</th><th>Créé</th></tr></thead><tbody>{loading ? <tr><td colSpan="5"><div className="gnz-empty-state">Chargement…</div></td></tr> : visible.length ? visible.map((row) => <tr key={row.id} onClick={() => setSelected(row)} style={{ cursor: "pointer" }}><td><strong>{row.leads?.full_name || row.metadata?.invitee_name || row.title || "Demande"}</strong><span className="gnz-table-sub">{row.leads?.email || row.metadata?.invitee_email || row.leads?.phone || row.provider}</span></td><td>{fmtDate(row.starts_at)}</td><td>{row.source || row.provider}</td><td><span className={`gnz-status ${row.status}`}>{STATUSES.find(([k]) => k === row.status)?.[1] || row.status}</span></td><td>{fmtDate(row.created_at)}</td></tr>) : <tr><td colSpan="5"><div className="gnz-empty-state">Aucune réservation.</div></td></tr>}</tbody></table></div></article>
-      <aside className="gnz-card gnz-editor"><header className="gnz-card-header"><div className="gnz-card-title"><strong>{selected ? selected.leads?.full_name || selected.metadata?.invitee_name || selected.title || "Réservation" : "Fiche réservation"}</strong><span>{selected?.provider ? `Source : ${selected.provider}` : "Sélectionnez une réservation"}</span></div></header><div className="gnz-card-body">{selected ? <fieldset disabled={!canEdit} className="gnz-readonly-fieldset"><div className="gnz-editor-grid">
+      <aside className="gnz-card gnz-editor"><header className="gnz-card-header"><div className="gnz-card-title"><strong ref={detailTitle} tabIndex={-1}>{selected ? bookingActivityItem(selected).name : "Fiche réservation"}</strong><span>{selected?.provider ? `Source : ${selected.provider}` : "Sélectionnez une réservation"}</span></div></header><div className="gnz-card-body">{selected && <p className="gnz-muted">{[bookingActivityItem(selected).email, bookingActivityItem(selected).phone].filter(Boolean).join(" · ") || "Coordonnées non renseignées"}</p>}{selected ? <fieldset disabled={!canEdit} className="gnz-readonly-fieldset"><div className="gnz-editor-grid">
         {!canEdit && <div className="gnz-muted" style={{ fontSize: 11 }}>Lecture seule : seuls les administrateurs peuvent modifier une réservation.</div>}
         <label className="gnz-field">Statut<select className="gnz-select" value={selected.status} onChange={(e) => patch(selected.id, { status: e.target.value })}>{STATUSES.map(([k,l]) => <option key={k} value={k}>{l}</option>)}</select></label>
         <label className="gnz-field">Début<input className="gnz-input" type="datetime-local" value={toDateTimeLocal(selected.starts_at)} onChange={(e) => setSelected({ ...selected, starts_at: fromDateTimeLocal(e.target.value) })} onBlur={() => patch(selected.id, { starts_at: selected.starts_at })} /></label>

@@ -1,4 +1,5 @@
-import { getValidGoogleAccessToken, googleFetch, json, markIntegrationSync, requireAdmin } from "../_lib/google.js";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { getAdminClient, getValidGoogleAccessToken, googleFetch, json, markIntegrationSync, requireAdmin } from "../_lib/google.js";
 
 const isoDate = (date) => date.toISOString().slice(0, 10);
 const numberValue = (value) => {
@@ -181,21 +182,43 @@ async function syncSearchConsole(supabase, accessToken, range) {
   return { rows: rows.length, siteUrl: integration.site_url };
 }
 
+export function isGoogleCronAuthorized(header, secret) {
+  if (!secret || typeof header !== "string") return false;
+  const digest = (value) => createHash("sha256").update(value).digest();
+  return timingSafeEqual(digest(header), digest(`Bearer ${secret}`));
+}
+
 export default async function handler(req, res) {
-  if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
-  const admin = await requireAdmin(req);
-  if (!admin.ok) return json(res, admin.status, { error: admin.error });
-  const range = dateRange(req.body?.days || 28);
+  if (req.method !== "GET" && req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
+  const scheduled = req.method === "GET";
+  let db;
   try {
-    const accessToken = await getValidGoogleAccessToken(admin.supabase);
+    if (scheduled) {
+      if (!isGoogleCronAuthorized(req.headers.authorization, process.env.CRON_SECRET)) {
+        return json(res, 401, { error: "Synchronisation planifiée non autorisée" });
+      }
+      db = getAdminClient();
+    } else {
+      const admin = await requireAdmin(req);
+      if (!admin.ok) return json(res, admin.status, { error: admin.error });
+      db = admin.supabase;
+    }
+    const range = dateRange(scheduled ? 7 : req.body?.days || 28);
+    const accessToken = await getValidGoogleAccessToken(db);
     const result = {};
-    try { result.analytics = await syncAnalytics(admin.supabase, accessToken, range); }
-    catch (error) { await markIntegrationSync(admin.supabase, "google_analytics", error?.message || error); result.analytics = { error: error?.message || "GA4 sync failed" }; }
-    try { result.searchConsole = await syncSearchConsole(admin.supabase, accessToken, range); }
-    catch (error) { await markIntegrationSync(admin.supabase, "google_search_console", error?.message || error); result.searchConsole = { error: error?.message || "Search Console sync failed" }; }
+    try { result.analytics = await syncAnalytics(db, accessToken, range); }
+    catch (error) { await markIntegrationSync(db, "google_analytics", error?.message || error); result.analytics = { error: error?.message || "GA4 sync failed" }; }
+    try { result.searchConsole = await syncSearchConsole(db, accessToken, range); }
+    catch (error) { await markIntegrationSync(db, "google_search_console", error?.message || error); result.searchConsole = { error: error?.message || "Search Console sync failed" }; }
     const failed = Boolean(result.analytics?.error && result.searchConsole?.error);
-    return json(res, failed ? 502 : 200, { ok: !failed, range, ...result });
+    const partial = !failed && Boolean(result.analytics?.error || result.searchConsole?.error);
+    return json(res, failed || (scheduled && partial) ? 502 : 200, { ok: !failed && !(scheduled && partial), partial, range, ...result });
   } catch (error) {
-    return json(res, error?.code === "CONFIG_MISSING" ? 503 : 500, { error: error?.message || "Synchronisation Google impossible" });
+    const reauthorize = error?.code === "GOOGLE_REAUTH_REQUIRED";
+    if (reauthorize && db) {
+      await Promise.allSettled(["google_analytics", "google_search_console"].map((provider) => markIntegrationSync(db, provider, error.message)));
+    }
+    return json(res, error?.code === "CONFIG_MISSING" ? 503 : reauthorize ? 409 : 500,
+      { error: error?.message || "Synchronisation Google impossible", reconnect_required: reauthorize });
   }
 }

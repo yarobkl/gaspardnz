@@ -122,7 +122,12 @@ export async function refreshGoogleToken(refreshToken) {
     body,
   });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok || !payload.access_token) throw new Error(payload.error_description || payload.error || "Rafraîchissement du jeton Google impossible");
+  if (!response.ok || !payload.access_token) {
+    const reauthorizationRequired = ["invalid_grant", "interaction_required"].includes(payload.error);
+    const error = new Error(reauthorizationRequired ? "Google demande une nouvelle autorisation. Reconnecte le compte propriétaire." : "Renouvellement Google impossible pour le moment.");
+    error.code = reauthorizationRequired ? "GOOGLE_REAUTH_REQUIRED" : "GOOGLE_REFRESH_FAILED";
+    throw error;
+  }
   return payload;
 }
 
@@ -222,11 +227,16 @@ export async function storeGoogleCredentials(supabase, tokens, accountEmail) {
 
 export async function getValidGoogleAccessToken(supabase) {
   const { data: creds, error } = await supabase.from("integration_credentials").select("*").eq("provider", "google").maybeSingle();
-  if (error || !creds?.refresh_token) throw new Error("Google n'est pas encore autorisé.");
+  if (error) throw error;
+  if (!creds?.refresh_token) {
+    const missingAccess = new Error("Google n'est pas encore autorisé pour les synchronisations automatiques.");
+    missingAccess.code = "GOOGLE_REAUTH_REQUIRED";
+    throw missingAccess;
+  }
   const expires = creds.expires_at ? new Date(creds.expires_at).getTime() : 0;
   if (creds.access_token && expires > Date.now() + 60_000) return creds.access_token;
   const refreshed = await refreshGoogleToken(creds.refresh_token);
-  await storeGoogleCredentials(supabase, { ...refreshed, refresh_token: creds.refresh_token }, creds.metadata?.account_email || null);
+  await storeGoogleCredentials(supabase, { ...refreshed, refresh_token: refreshed.refresh_token || creds.refresh_token }, creds.metadata?.account_email || null);
   return refreshed.access_token;
 }
 

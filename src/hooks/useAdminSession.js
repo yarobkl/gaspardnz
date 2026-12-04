@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { initAdminUsers, onAuthStateChange, refreshSession } from "../services/adminAuth.js";
 import { isPasswordRecoveryLink } from "../services/adminPasswordRecovery.js";
+import { bookingIdFromSearch } from "../components/Admin/bookingActivity.js";
 
-const ADMIN_SECTIONS = ["dashboard", "analytics", "crm", "vip", "users", "wedding", "settings"];
+const ADMIN_SECTIONS = ["dashboard", "analytics", "crm", "bookings", "vip", "users", "wedding", "settings"];
 const getAdminSectionFromPath = () => {
   if (typeof window === "undefined") return "dashboard";
   const section = window.location.pathname.split("/").filter(Boolean)[1];
@@ -84,8 +85,10 @@ export default function useAdminSession() {
     setAdminUser(user);
     setIsAdminLoggedIn(true);
     setAdminAuthChecking(false);
-    setAdminSection("dashboard");
-    window.history.replaceState({}, "", "/admin/dashboard");
+    const requestedBooking = getAdminSectionFromPath() === "bookings" && bookingIdFromSearch(window.location.search);
+    const section = requestedBooking ? "bookings" : "dashboard";
+    setAdminSection(section);
+    window.history.replaceState({}, "", requestedBooking ? `/admin/bookings?booking=${encodeURIComponent(requestedBooking)}` : "/admin/dashboard");
   };
 
   return {

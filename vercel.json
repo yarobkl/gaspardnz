@@ -5,6 +5,7 @@
   "framework": "vite",
   "trailingSlash": false,
   "ignoreCommand": "node -e \"process.exit(process.env.VERCEL_PROJECT_ID === 'prj_gQTGmZr0VWHSS5bNgGAR0HxrY2qF' ? 1 : 0)\"",
+  "crons": [{ "path": "/api/google/sync", "schedule": "20 4 * * *" }],
   "rewrites": [
     { "source": "/admin(.*)", "destination": "/index.html" },
     { "source": "/a-propos", "destination": "/a-propos/index.html" },

@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import { createClient } from "@supabase/supabase-js";
 import { consumePersistentRateLimit } from "./send-email.js";
+import { notifyBookingTeam } from "./_lib/booking-notifications.js";
 
 const SUPABASE_URL = process.env.SUPABASE_URL || "https://imvjudhhtcdmtyhfhksm.supabase.co";
 const clean = (value, max = 2000) => String(value ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
@@ -63,13 +64,30 @@ async function requestBooking(req, res, client) {
   if (error || !data?.ok) return json(res, 409, { error: data?.error || "Ce créneau n’est plus disponible" });
   const gaspard = process.env.GASPARD_BOOKING_EMAIL || "gaspardnz.contact@gmail.com";
   const admin = process.env.ADMIN_BOOKING_EMAIL || "eliebakala@gmail.com";
-  if (process.env.EMAIL_FROM && process.env.EMAIL_PASSWORD && process.env.SMTP_HOST && process.env.SMTP_PORT) {
-    try {
-      const transporter = nodemailer.createTransport({ host: process.env.SMTP_HOST, port: Number(process.env.SMTP_PORT), secure: process.env.SMTP_SECURE === "true" || Number(process.env.SMTP_PORT) === 465, auth: { user: process.env.EMAIL_FROM, pass: process.env.EMAIL_PASSWORD } });
-      await transporter.sendMail({ from: process.env.EMAIL_FROM, to: gaspard, cc: admin, replyTo: fields.email, subject: `Nouvelle demande showroom — ${fields.full_name}`, text: `Nouvelle demande de rendez-vous showroom\n\nClient : ${fields.full_name}\nEmail : ${fields.email}\nTéléphone : ${fields.phone || "Non précisé"}\nDate demandée : ${fields.service_date}\nCréneau : ${fields.slot}\nProjet : ${fields.project || "Non précisé"}\nBesoin : ${fields.need || "Non précisé"}\n\nStatut : en attente de confirmation manuelle.` });
-    } catch (emailError) { console.error("Booking email error", emailError); }
+  const ready = Boolean(process.env.EMAIL_FROM && process.env.EMAIL_PASSWORD && process.env.SMTP_HOST && process.env.SMTP_PORT);
+  let notificationSent = false;
+  try {
+    const transporter = ready ? nodemailer.createTransport({ host: process.env.SMTP_HOST, port: Number(process.env.SMTP_PORT), secure: process.env.SMTP_SECURE === "true" || Number(process.env.SMTP_PORT) === 465, auth: { user: process.env.EMAIL_FROM, pass: process.env.EMAIL_PASSWORD } }) : null;
+    notificationSent = await notifyBookingTeam({
+      booking: { name: fields.full_name, email: fields.email, phone: fields.phone, date: fields.service_date, time: fields.slot, status: "requested", project: fields.project, need: fields.need },
+      addresses: { from: process.env.EMAIL_FROM, to: gaspard, cc: admin },
+      send: transporter ? (message) => transporter.sendMail(message) : null,
+      record: async (result) => {
+        const now = new Date().toISOString();
+        const { error: logError } = await client.from("email_messages").insert({
+          provider: "smtp", recipient: gaspard, subject: "Nouvelle demande showroom",
+          template_key: "showroom_booking_request", metadata: { booking_id: data.booking_id, cc_expected: Boolean(admin) },
+          sent_at: result.status === "sent" ? now : null,
+          failed_at: result.status === "failed" ? now : null, ...result,
+        });
+        if (logError) console.error("Booking email journal unavailable", logError.code);
+      },
+    });
+  } catch {
+    // Une demande déjà enregistrée ne doit pas être dupliquée si le mail échoue.
+    console.error("Booking notification unavailable");
   }
-  return json(res, 200, { ok: true, booking_id: data.booking_id, message: "Votre demande a bien été envoyée. Elle sera confirmée manuellement." });
+  return json(res, 200, { ok: true, booking_id: data.booking_id, notification_sent: notificationSent, message: "Votre demande a bien été enregistrée. Elle sera confirmée manuellement." });
 }
 
 async function confirmBooking(req, res, client) {
