@@ -77,6 +77,15 @@ describe("api/send-email — candidature partenaire", () => {
     expect(logs.map((l) => l.template_key)).toEqual(["partner_application_internal", "partner_application_ack"]);
   });
 
+  it("limite la notification iPhone à Gaspard et sa copie interne", async () => {
+    const res = makeRes();
+    await handler(application({ internalOnly: true }), res);
+    expect(res.statusCode).toBe(200);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].to).toBe("gaspardnz.contact@gmail.com");
+    expect(logs.map((log) => log.template_key)).toEqual(["partner_application_internal"]);
+  });
+
   it("refuse une candidature sans métier", async () => {
     const res = makeRes();
     await handler(application({ trade: "  " }), res);

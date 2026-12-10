@@ -167,6 +167,7 @@ export default async function handler(req, res) {
 
   const { to, cc, subject, partnerId, partnerName, clientName, clientEmail, clientPhone, eventType, eventDate, message, timestamp, isComingSoon, website, formStartedAt, kind, company, trade, portfolio, city } = body;
   const isApplication = kind === "partner_application";
+  const internalOnly = body.internalOnly === true;
   const recipients = resolveRecipients({ to, cc });
   if (!recipients.ok) return res.status(400).json({ error: recipients.error });
   if (!isValidEmail(clientEmail) || !sanitizeText(clientName, 140)) return res.status(400).json({ error: "Données client incomplètes" });
@@ -207,13 +208,14 @@ export default async function handler(req, res) {
     templateKey: isApplication ? "partner_application_internal" : "partner_contact_internal",
     metadata: { cc: recipients.cc, ...logMetadata },
   });
-  const clientLogId = await createEmailLog(db, {
+  const clientLogId = internalOnly ? null : await createEmailLog(db, {
     recipient: clientEmail,
     subject: ackSubject,
     templateKey: isApplication ? "partner_application_ack" : "partner_contact_client_ack",
     metadata: logMetadata,
   });
 
+  let internalAccepted = false;
   try {
     const transporter = createTransporter();
     const emailBody = isApplication
@@ -228,12 +230,17 @@ export default async function handler(req, res) {
       html: emailBody.split("\n").map(escapeHtml).join("<br>"),
       replyTo: normalizedClientEmail,
     });
+    const accepted = new Set((info.accepted || []).map(normalizeEmail));
+    if (!recipients.to.every((email) => accepted.has(email))) throw new Error("SMTP n’a pas accepté le destinataire principal.");
+    internalAccepted = true;
     await updateEmailLog(db, internalLogId, {
       status: "sent",
       provider_message_id: info.messageId || null,
       sent_at: new Date().toISOString(),
       metadata: { cc: recipients.cc, accepted: info.accepted || [], rejected: info.rejected || [], partner_id: partnerId || null },
     });
+
+    if (internalOnly) return res.status(200).json({ success: true, messageId: info.messageId });
 
     const clientBody = isApplication
       ? formatApplicationAckBody(applicationData)
@@ -257,7 +264,7 @@ export default async function handler(req, res) {
   } catch (error) {
     const failedAt = new Date().toISOString();
     await Promise.all([
-      updateEmailLog(db, internalLogId, { status: "failed", error_message: sanitizeText(error?.message || "SMTP error", 1000), failed_at: failedAt }),
+      internalAccepted ? Promise.resolve() : updateEmailLog(db, internalLogId, { status: "failed", error_message: sanitizeText(error?.message || "SMTP error", 1000), failed_at: failedAt }),
       updateEmailLog(db, clientLogId, { status: "failed", error_message: sanitizeText(error?.message || "SMTP error", 1000), failed_at: failedAt }),
     ]);
     console.error("Email error", error?.message || error);

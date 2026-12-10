@@ -1,3 +1,4 @@
+import { postNotification, usesNativeNotificationTransport } from "./notificationTransport.js";
 import { trackEvent } from "./adminAnalytics.js";
 import { sendPublicEventWithRetry } from "./supabaseClient.js";
 import { getTrackingContext } from "./siteTracking.js";
@@ -50,14 +51,12 @@ export const submitPartnerApplication = async (data) => {
   // professionnel, même si l'email échoue (l'échec est journalisé côté
   // serveur et visible dans l'admin). Afficher une erreur ici ferait
   // renvoyer le formulaire et créerait des doublons.
-  if (!EMAIL_NOTIFICATIONS_ENABLED) return { success: true, emailSent: false };
+  if (!EMAIL_NOTIFICATIONS_ENABLED && !usesNativeNotificationTransport()) return { success: true, emailSent: false };
   try {
 
-    const response = await fetch("/api/send-email", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    await postNotification("partner", {
         kind: "partner_application",
+        internalOnly: usesNativeNotificationTransport(),
         to: ["gaspardnz.contact@gmail.com"],
         cc: ["eliebakala@gmail.com"],
         clientName: application.name,
@@ -71,12 +70,7 @@ export const submitPartnerApplication = async (data) => {
         timestamp: new Date().toISOString(),
         website: String(data.website || "").slice(0, 200),
         formStartedAt: Number(data.formStartedAt) || null,
-      }),
     });
-    if (!response.ok) {
-      const payload = await response.json().catch(() => ({}));
-      throw new Error(payload.error || `Email sending returned status: ${response.status}`);
-    }
 
     trackEvent("partner_application_sent", { trade: application.trade });
     return { success: true, emailSent: true };

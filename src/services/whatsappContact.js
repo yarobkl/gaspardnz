@@ -1,3 +1,4 @@
+import { postNotification, usesNativeNotificationTransport } from "./notificationTransport.js";
 import { sendPublicEvent } from "./supabaseClient.js";
 import { getTrackingContext } from "./siteTracking.js";
 import { getCountryCallingCode, isSupportedCountry, parsePhoneNumberFromString } from "libphonenumber-js/min";
@@ -27,14 +28,8 @@ const submissions = new Map();
 
 async function notifyContact(leadId) {
   try {
-    const response = await fetch("/api/notify-whatsapp-contact", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ leadId }),
-      keepalive: true,
-    });
-    if (!response.ok) return false;
-    return (await response.json())?.success === true;
+    await postNotification("whatsapp", { leadId });
+    return true;
   } catch { return false; }
 }
 
@@ -59,7 +54,7 @@ export async function submitWhatsappContact({ firstName, phone, country = "FR", 
       full_name: name,
       phone: normalizedPhone,
       request_type: "whatsapp_contact",
-      source: "Site GaspardNZ",
+      source: usesNativeNotificationTransport() ? "Application GNZ PARIS" : "Site GaspardNZ",
       channel: "whatsapp",
       message: whatsappMessage,
       metadata: {

@@ -1,3 +1,4 @@
+import { postNotification, usesNativeNotificationTransport } from "./notificationTransport.js";
 import { trackEvent } from "./adminAnalytics.js";
 import { sendPublicEventWithRetry } from "./supabaseClient.js";
 import { getTrackingContext } from "./siteTracking.js";
@@ -43,12 +44,13 @@ const cleanLine = (value) =>
     .trim();
 
 export const sendPartnerContactEmail = async (partnerId, partnerEmail, clientData, partnerStatus = null, partnerName = "") => {
-  if (!EMAIL_NOTIFICATIONS_ENABLED) return { success: true, skipped: true };
+  if (!EMAIL_NOTIFICATIONS_ENABLED && !usesNativeNotificationTransport()) return { success: true, skipped: true };
   try {
     const gaspardEmail = "gaspardnz.contact@gmail.com";
     const userEmail = "eliebakala@gmail.com";
     const emailData = {
       to: [gaspardEmail],
+      internalOnly: usesNativeNotificationTransport(),
       cc: [userEmail],
       subject: `Nouvelle demande ${partnerName ? `- ${cleanLine(partnerName)}` : "partenaire"} - ${cleanLine(clientData.name)}`,
       partnerId,
@@ -67,15 +69,7 @@ export const sendPartnerContactEmail = async (partnerId, partnerEmail, clientDat
       formStartedAt: Number(clientData.formStartedAt) || null,
     };
 
-    const response = await fetch("/api/send-email", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(emailData),
-    });
-    if (!response.ok) {
-      const payload = await response.json().catch(() => ({}));
-      throw new Error(payload.error || `Email sending returned status: ${response.status}`);
-    }
+    await postNotification("partner", emailData);
 
     await trackEvent("partner_email_sent", {
       partner_id: partnerId,
