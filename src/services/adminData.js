@@ -1,4 +1,5 @@
 import { supabase } from "./supabaseClient.js";
+import { actualBookings } from "./bookingRecords.js";
 
 const nowIso = () => new Date().toISOString();
 
@@ -108,7 +109,7 @@ export async function addLeadNote(leadId, body) {
 const bookingDetailColumns = "id,lead_id,customer_id,provider,external_id,status,starts_at,ends_at,title,notes,source,metadata,created_at,updated_at,leads(full_name,email,phone)";
 
 export async function listRecentBookingActivity(limit = 6) {
-  const { data, error } = await supabase.from("bookings").select(bookingDetailColumns)
+  const { data, error } = await actualBookings(supabase.from("bookings").select(bookingDetailColumns))
     .or("metadata->>internal_test.is.null,metadata->>internal_test.neq.true")
     .order("updated_at", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }).limit(limit);
   if (error) throw error;
@@ -116,14 +117,14 @@ export async function listRecentBookingActivity(limit = 6) {
 }
 
 export async function getBookingById(id) {
-  const { data, error } = await supabase.from("bookings").select(bookingDetailColumns).eq("id", id).maybeSingle();
+  const { data, error } = await actualBookings(supabase.from("bookings").select(bookingDetailColumns)).eq("id", id).maybeSingle();
   if (error) throw error;
   return data || null;
 }
 
 export async function listBookings(limit = 100) {
   const now = new Date().toISOString();
-  const query = () => supabase.from("bookings").select(bookingDetailColumns);
+  const query = () => actualBookings(supabase.from("bookings").select(bookingDetailColumns));
   const groups = await Promise.all([
     query().gte("starts_at", now).order("starts_at", { ascending: true }).limit(limit),
     query().lt("starts_at", now).order("starts_at", { ascending: false }).limit(limit),

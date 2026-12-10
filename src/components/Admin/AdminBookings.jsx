@@ -62,19 +62,20 @@ export default function AdminBookings({ user }) {
   const patch = async (id, values) => {
     try {
       let updated;
+      let message = "Réservation mise à jour.";
       if (values.status === "confirmed") {
         const { data } = await supabase.auth.getSession();
         const response = await fetch("/api/booking?route=confirm", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${data?.session?.access_token || ""}` }, body: JSON.stringify({ booking_id: id }) });
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(payload.error || "Confirmation impossible.");
         updated = payload.booking;
-        if (payload.warning || payload.email_sent === false) setToast(payload.warning || "Rendez-vous confirmé, mais l’email client n’a pas été envoyé.");
+        if (payload.warning || (payload.email_sent === false && !payload.already_confirmed)) message = payload.warning || "Rendez-vous confirmé, mais l’email client n’a pas été envoyé.";
       } else {
         updated = await updateBooking(id, values);
       }
       setRows((list) => list.map((item) => item.id === id ? { ...item, ...updated } : item));
       if (selected?.id === id) setSelected((s) => ({ ...s, ...updated }));
-      setToast("Réservation mise à jour."); setTimeout(() => setToast(""), 2000);
+      setToast(message); setTimeout(() => setToast(""), 2000);
     } catch (e) { setError(e?.message || "Modification impossible."); }
   };
 

@@ -1,4 +1,5 @@
 import { supabase } from "./supabaseClient.js";
+import { actualBookings } from "./bookingRecords.js";
 
 const daysMs = (days) => days * 86_400_000;
 
@@ -9,8 +10,8 @@ export async function getAdminPriorities(client = supabase, now = new Date()) {
   const lastWeek = new Date(now.getTime() - daysMs(7)).toISOString();
   const checks = {
     requests: count("leads").eq("status", "new"),
-    pending: count("bookings").eq("status", "requested").or(`starts_at.is.null,starts_at.gte.${upcoming}`),
-    upcoming: count("bookings").eq("status", "confirmed").gte("starts_at", upcoming).lt("starts_at", nextWeek),
+    pending: actualBookings(count("bookings")).eq("status", "requested").or(`starts_at.is.null,starts_at.gte.${upcoming}`),
+    upcoming: actualBookings(count("bookings")).eq("status", "confirmed").gte("starts_at", upcoming).lt("starts_at", nextWeek),
     failed: count("email_messages").is("archived_at", null).in("status", ["failed", "bounced"]).gte("created_at", lastWeek),
   };
   const results = await Promise.allSettled(Object.values(checks));
