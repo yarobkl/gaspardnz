@@ -86,6 +86,18 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
 
     private let gold = UIColor(red: 184.0 / 255.0, green: 151.0 / 255.0, blue: 62.0 / 255.0, alpha: 1)
 
+    override func instanceDescriptor() -> InstanceDescriptor {
+        let descriptor = super.instanceDescriptor()
+        var plugins = descriptor.pluginConfigurations
+        var splash = plugins["SplashScreen"] as? [String: Any] ?? [:]
+        // iOS uses the system storyboard and the native launch artwork below.
+        // Do not let Capacitor insert another cover or a fixed startup delay.
+        splash["launchShowDuration"] = 0
+        plugins["SplashScreen"] = splash
+        descriptor.pluginConfigurations = plugins
+        return descriptor
+    }
+
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
         webView?.configuration.userContentController.add(
@@ -231,11 +243,12 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
             self.launchArtworkOverlay = nil
         }
         guard !UIAccessibility.isReduceMotionEnabled else { cleanup(); return }
-        // Turn the original portrait like a page; Home is already behind it.
+        // Reveal the rendered home with a short native fade: no page flip,
+        // fake loading state, intermediate color, blur, or timer.
         view.layoutIfNeeded()
-        UIView.transition(with: view, duration: 1.10,
-                          options: [.transitionCurlUp, .curveEaseInOut], animations: {
-            overlay.isHidden = true
+        UIView.animate(withDuration: 0.26, delay: 0,
+                       options: [.beginFromCurrentState, .curveEaseOut], animations: {
+            overlay.alpha = 0
         }, completion: { _ in cleanup() })
     }
 

@@ -1,4 +1,4 @@
-name: iOS Simulator — preuve de la transition GNZ
+name: iOS Simulator — ouverture native GNZ
 
 on:
   push:
@@ -410,6 +410,27 @@ jobs:
             -destination "id=$UDID" -parallel-testing-enabled NO -only-testing:GNZUITests \
             -resultBundlePath "$RUNNER_TEMP/gnz-evidence/GNZUITests.xcresult" \
             > "$RUNNER_TEMP/gnz-evidence/ui-test.log" 2>&1
+      - name: Rapporter les tests sans exposer de traces privées
+        if: always()
+        run: |
+          RESULT="$RUNNER_TEMP/gnz-evidence/GNZUITests.xcresult"
+          [[ -d "$RESULT" ]] || exit 0
+          SUMMARY="$RUNNER_TEMP/gnz-evidence/xc-summary.json"
+          xcrun xcresulttool get test-results summary --path "$RESULT" > "$SUMMARY" 2>/dev/null || exit 0
+          python3 - "$SUMMARY" <<'PY'
+          import json, re, sys
+          doc = json.load(open(sys.argv[1]))
+          for key in ("totalTestCount","passedTests","failedTests","skippedTests"):
+              value = doc.get(key)
+              if type(value) is int:
+                  print(f"{key}: {value}")
+          for failure in doc.get("testFailures", []):
+              for key in ("testIdentifierString", "testName", "testIdentifier"):
+                  value = failure.get(key)
+                  if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_()./ -]{1,120}", value):
+                      print(f"Failed XCTest: {value}")
+                      break
+          PY
       - name: Récupérer les captures XCTest
         if: always()
         run: |
