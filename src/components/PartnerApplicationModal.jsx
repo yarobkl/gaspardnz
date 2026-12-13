@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { GOLD, CREAM } from "../constants.js";
 import { LangCtx } from "../context.jsx";
@@ -17,6 +17,7 @@ const COPY = {
     name: "Votre nom", company: "Entreprise", trade: "Métier", email: "Email", phone: "Téléphone", portfolio: "Instagram ou site", city: "Ville", cityPh: "Tapez votre ville…",
     message: "Message", messagePh: "Votre activité, vos références, ce que vous aimeriez construire ensemble…",
     submit: "Envoyer ma candidature", successTitle: "Merci !", successMsg: "Votre candidature a bien été envoyée. Gaspard reviendra vers vous rapidement.",
+    pending: "Envoi en cours…", queuedTitle: "Candidature en attente", queuedMsg: "Enregistrée sur cet appareil, pas encore envoyée. Elle sera retentée au prochain démarrage.", error: "Candidature non envoyée. Réessayez.",
     close: "Fermer",
   },
   EN: {
@@ -24,6 +25,7 @@ const COPY = {
     name: "Your name", company: "Company", trade: "Profession", email: "Email", phone: "Phone", portfolio: "Instagram or website", city: "City", cityPh: "Type your city…",
     message: "Message", messagePh: "Your business, your references, what you would like to build together…",
     submit: "Send my application", successTitle: "Thank you!", successMsg: "Your application has been sent. Gaspard will get back to you shortly.",
+    pending: "Sending…", queuedTitle: "Application pending", queuedMsg: "Saved on this device, not yet sent. We will retry when you next open the app or site.", error: "Application not sent. Please try again.",
     close: "Close",
   },
   ES: {
@@ -31,6 +33,7 @@ const COPY = {
     name: "Tu nombre", company: "Empresa", trade: "Profesión", email: "Email", phone: "Teléfono", portfolio: "Instagram o web", city: "Ciudad", cityPh: "Escribe tu ciudad…",
     message: "Mensaje", messagePh: "Tu actividad, tus referencias, lo que te gustaría construir juntos…",
     submit: "Enviar mi candidatura", successTitle: "¡Gracias!", successMsg: "Tu candidatura se ha enviado. Gaspard te responderá pronto.",
+    pending: "Enviando…", queuedTitle: "Candidatura pendiente", queuedMsg: "Guardada en este dispositivo, aún no enviada. Se volverá a intentar al abrir la aplicación o el sitio.", error: "La candidatura no se ha enviado. Inténtalo de nuevo.",
     close: "Cerrar",
   },
   ZH: {
@@ -38,6 +41,7 @@ const COPY = {
     name: "您的姓名", company: "公司", trade: "职业", email: "邮箱", phone: "电话", portfolio: "Instagram 或网站", city: "城市", cityPh: "输入您的城市…",
     message: "留言", messagePh: "您的业务、案例，以及希望共同打造的合作…",
     submit: "发送申请", successTitle: "谢谢！", successMsg: "您的申请已发送，Gaspard 会尽快与您联系。",
+    pending: "正在发送…", queuedTitle: "申请待发送", queuedMsg: "申请已保存在此设备上，尚未发送。下次打开应用或网站时将重试。", error: "申请未发送，请重试。",
     close: "关闭",
   },
 };
@@ -51,11 +55,13 @@ const PartnerApplicationModal = ({ isOpen, onClose, trade = "" }) => {
   const { lang } = useContext(LangCtx);
   const copy = COPY[lang] || COPY.FR;
   const focusTrapRef = useFocusTrap(isOpen);
-  useEscapeKey(isOpen, onClose);
+  const busy = useRef(false);
+  const close = () => { if (!busy.current) onClose(); };
+  useEscapeKey(isOpen, close);
   const [formData, setFormData] = useState(() => emptyForm(trade));
   const [website, setWebsite] = useState("");
   const [formStartedAt, setFormStartedAt] = useState(() => Date.now());
-  const [submitted, setSubmitted] = useState(false);
+  const [submission, setSubmission] = useState("idle");
 
   // Chaque ouverture préremplit le métier de la carte cliquée et repart
   // avec un honeypot vide et un challenge temporel neuf.
@@ -64,7 +70,7 @@ const PartnerApplicationModal = ({ isOpen, onClose, trade = "" }) => {
     setFormData((prev) => ({ ...prev, trade }));
     setWebsite("");
     setFormStartedAt(Date.now());
-    setSubmitted(false);
+    setSubmission("idle");
   }, [isOpen, trade]);
 
   const handleChange = (e) => {
@@ -72,19 +78,26 @@ const PartnerApplicationModal = ({ isOpen, onClose, trade = "" }) => {
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-  // Confirmation immédiate : l'enregistrement dans le CRM part en
-  // arrière-plan (avec nouveaux essais), le visiteur n'attend pas le réseau.
-  // Si les 3 tentatives échouent malgré tout (réseau coupé, Supabase
-  // indisponible), la candidature est mise en file d'attente locale plutôt
-  // que perdue — retentée au prochain démarrage du site.
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (busy.current) return;
+    busy.current = true;
+    setSubmission("sending");
     const payload = { ...formData, website, formStartedAt };
-    submitPartnerApplication(payload).then((result) => {
-      if (!result?.success) enqueuePartnerApplication(payload);
-    });
-    setSubmitted(true);
-    setFormData(emptyForm());
+    let result;
+    try {
+      result = await submitPartnerApplication(payload);
+    } catch { /* Treat an unavailable server as undelivered. */ }
+    if (result?.success) {
+      setSubmission("saved");
+      setFormData(emptyForm());
+    } else if (enqueuePartnerApplication(payload)) {
+      setSubmission("queued");
+      setFormData(emptyForm());
+    } else {
+      setSubmission("error");
+    }
+    busy.current = false;
   };
 
   const field = (name, { type = "text", required = false, maxLength = 150, placeholder } = {}) => (
@@ -101,7 +114,7 @@ const PartnerApplicationModal = ({ isOpen, onClose, trade = "" }) => {
         {isOpen && (
           <motion.div
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}
-            onClick={onClose}
+            onClick={close}
             style={{ position: "fixed", inset: 0, background: "rgba(0, 0, 0, 0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: "1.4rem" }}>
             <motion.div
               ref={focusTrapRef}
@@ -114,20 +127,20 @@ const PartnerApplicationModal = ({ isOpen, onClose, trade = "" }) => {
 
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
                 <h2 id="application-modal-title" style={{ color: GOLD, fontFamily: "'Bebas Neue', sans-serif", fontSize: "28px", margin: 0, letterSpacing: "0.04em" }}>
-                  {submitted ? copy.successTitle : copy.title}
+                  {submission === "saved" ? copy.successTitle : submission === "queued" ? copy.queuedTitle : copy.title}
                 </h2>
-                <button type="button" onClick={onClose} aria-label={copy.close}
+                <button type="button" onClick={close} disabled={submission === "sending"} aria-label={copy.close}
                   style={{ background: "none", border: "none", color: CREAM, fontSize: "24px", cursor: "pointer", padding: 0 }}>
                   ✕
                 </button>
               </div>
 
-              {submitted ? (
-                <p style={{ color: CREAM, fontFamily: "'Cormorant Garamond', serif", fontSize: "17px", lineHeight: 1.6, margin: 0 }}>{copy.successMsg}</p>
+              {submission === "saved" || submission === "queued" ? (
+                <p role="status" style={{ color: CREAM, fontFamily: "'Cormorant Garamond', serif", fontSize: "17px", lineHeight: 1.6, margin: 0 }}>{submission === "queued" ? copy.queuedMsg : copy.successMsg}</p>
               ) : (
                 <>
                   <p style={{ color: "rgba(245,240,232,0.75)", fontFamily: "'Cormorant Garamond', serif", fontSize: "16px", fontStyle: "italic", lineHeight: 1.5, margin: "0 0 1.5rem" }}>{copy.intro}</p>
-                  <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "1.1rem" }}>
+                  <form onSubmit={handleSubmit} aria-busy={submission === "sending"} style={{ display: "flex", flexDirection: "column", gap: "1.1rem" }}>
                     <div aria-hidden="true" style={{ position: "absolute", left: "-10000px", width: "1px", height: "1px", overflow: "hidden" }}>
                       <label htmlFor="application-website">Ne pas remplir ce champ</label>
                       <input id="application-website" type="text" name="website" value={website} onChange={(e) => setWebsite(e.target.value)} tabIndex={-1} autoComplete="off" />
@@ -149,9 +162,10 @@ const PartnerApplicationModal = ({ isOpen, onClose, trade = "" }) => {
                         placeholder={copy.messagePh} style={{ ...inputStyle, resize: "vertical" }} />
                     </div>
 
-                    <button type="submit"
+                    {submission === "error" && <p role="alert" style={{ color: CREAM }}>{copy.error}</p>}
+                    <button type="submit" disabled={submission === "sending"}
                       style={{ background: `rgba(184,151,62,0.14)`, border: `1px solid ${GOLD}`, color: CREAM, padding: "0.9rem", fontFamily: "'Montserrat', sans-serif", fontSize: "12px", letterSpacing: "0.1em", textTransform: "uppercase", cursor: "pointer", borderRadius: "4px" }}>
-                      {copy.submit}
+                      {submission === "sending" ? copy.pending : copy.submit}
                     </button>
                   </form>
                 </>
