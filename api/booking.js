@@ -5,6 +5,7 @@ import calcomWebhook from "./_lib/calcom-webhook.js";
 import { createClient } from "@supabase/supabase-js";
 import { consumePersistentRateLimit } from "./send-email.js";
 import { attemptShowroomNotice } from "./_lib/booking-notifications.js";
+import { readBookingMailStatus } from "./_lib/read-booking-mail-status.js";
 
 export const config = { api: { bodyParser: false } };
 
@@ -198,6 +199,7 @@ export default async function handler(req, res) {
   try {
     const queryRoute = clean(req.query?.route, 30);
     if (queryRoute === "calcom-webhook") return await calcomWebhook(req, res);
+    if (queryRoute === "mail-status") return await readBookingMailStatus(req, res, client, getAdmin);
     if (queryRoute === "notifications-cron") return await runShowroomNotificationCron(req, res, client);
     if (req.method === "POST" && !req.body) {
       try {
