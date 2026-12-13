@@ -33,12 +33,15 @@ const PartnersContactModal = ({ isOpen, onClose, partner }) => {
   const [website, setWebsite] = useState("");
   const [formStartedAt, setFormStartedAt] = useState(() => Date.now());
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
 
   // Chaque ouverture repart avec un challenge temporel neuf et un honeypot vide.
   // Ces valeurs ne sont pas des données métier et ne sont jamais envoyées au CRM.
   useEffect(() => {
     if (!isOpen) return;
     setWebsite("");
+    setSubmitError("");
     setFormStartedAt(Date.now());
   }, [isOpen]);
 
@@ -47,10 +50,11 @@ const PartnersContactModal = ({ isOpen, onClose, partner }) => {
     setFormData(prev => ({ ...prev, [name]: value }));
   };
 
-  // Confirmation immédiate : l'enregistrement dans le CRM part en
-  // arrière-plan (avec nouveaux essais), le client n'attend pas le réseau.
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
+    setSubmitError("");
     const safeData = {
       ...formData,
       name: cleanLine(formData.name),
@@ -63,10 +67,13 @@ const PartnersContactModal = ({ isOpen, onClose, partner }) => {
       formStartedAt,
     };
 
-    trackPartnerContact(partner.id, safeData).then((trackResult) => {
-      if (!trackResult.success) return;
-      sendPartnerContactEmail(partner.id, partner.email || "", safeData, partner.status, partner.name);
-    });
+    const trackResult = await trackPartnerContact(partner.id, safeData);
+    setSubmitting(false);
+    if (!trackResult.success) {
+      setSubmitError(t("partners_submit_error") || "La demande n’est pas encore enregistrée. Réessayez sans ressaisir vos informations.");
+      return;
+    }
+    void sendPartnerContactEmail(partner.id, partner.email || "", safeData, partner.status, partner.name);
 
     setSubmitted(true);
     setFormData(EMPTY_FORM);
@@ -323,8 +330,9 @@ const PartnersContactModal = ({ isOpen, onClose, partner }) => {
                     />
                   </div>
 
+                  {submitError && <p role="alert" style={{ color: CREAM }}>{submitError}</p>}
                   <motion.button
-                    type="submit"
+                    type="submit" disabled={submitting}
                     whileHover={{ background: `${GOLD}20` }}
                     whileTap={{ scale: 0.98 }}
                     style={{

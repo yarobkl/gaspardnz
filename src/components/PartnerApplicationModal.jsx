@@ -56,6 +56,8 @@ const PartnerApplicationModal = ({ isOpen, onClose, trade = "" }) => {
   const [website, setWebsite] = useState("");
   const [formStartedAt, setFormStartedAt] = useState(() => Date.now());
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [pendingLocal, setPendingLocal] = useState(false);
 
   // Chaque ouverture préremplit le métier de la carte cliquée et repart
   // avec un honeypot vide et un challenge temporel neuf.
@@ -65,6 +67,7 @@ const PartnerApplicationModal = ({ isOpen, onClose, trade = "" }) => {
     setWebsite("");
     setFormStartedAt(Date.now());
     setSubmitted(false);
+    setPendingLocal(false);
   }, [isOpen, trade]);
 
   const handleChange = (e) => {
@@ -72,17 +75,19 @@ const PartnerApplicationModal = ({ isOpen, onClose, trade = "" }) => {
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-  // Confirmation immédiate : l'enregistrement dans le CRM part en
-  // arrière-plan (avec nouveaux essais), le visiteur n'attend pas le réseau.
-  // Si les 3 tentatives échouent malgré tout (réseau coupé, Supabase
-  // indisponible), la candidature est mise en file d'attente locale plutôt
-  // que perdue — retentée au prochain démarrage du site.
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
+    setPendingLocal(false);
     const payload = { ...formData, website, formStartedAt };
-    submitPartnerApplication(payload).then((result) => {
-      if (!result?.success) enqueuePartnerApplication(payload);
-    });
+    const result = await submitPartnerApplication(payload).catch(() => null);
+    setSubmitting(false);
+    if (!result?.success) {
+      enqueuePartnerApplication(payload);
+      setPendingLocal(true);
+      return;
+    }
     setSubmitted(true);
     setFormData(emptyForm());
   };
@@ -149,7 +154,10 @@ const PartnerApplicationModal = ({ isOpen, onClose, trade = "" }) => {
                         placeholder={copy.messagePh} style={{ ...inputStyle, resize: "vertical" }} />
                     </div>
 
-                    <button type="submit"
+                    {pendingLocal && <p role="status">{lang === "FR"
+                      ? "La candidature est en attente sur cet appareil. Elle n’est pas encore enregistrée par Gaspard."
+                      : "Your application is pending on this device. It has not been received yet."}</p>}
+                    <button type="submit" disabled={submitting || pendingLocal}
                       style={{ background: `rgba(184,151,62,0.14)`, border: `1px solid ${GOLD}`, color: CREAM, padding: "0.9rem", fontFamily: "'Montserrat', sans-serif", fontSize: "12px", letterSpacing: "0.1em", textTransform: "uppercase", cursor: "pointer", borderRadius: "4px" }}>
                       {copy.submit}
                     </button>

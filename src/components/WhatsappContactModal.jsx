@@ -65,14 +65,15 @@ const inputStyle = { width: "100%", boxSizing: "border-box", background: "none",
 const labelStyle = { display: "grid", gap: 8, fontSize: 12, letterSpacing: ".08em" };
 const primaryStyle = { display: "block", boxSizing: "border-box", width: "100%", border: `1px solid ${GOLD}`, padding: "1rem", minHeight: 50, background: GOLD, color: "#1c1208", textAlign: "center", textDecoration: "none", fontFamily: "'Montserrat',sans-serif", fontSize: 12, fontWeight: 700, cursor: "pointer" };
 
-export default function WhatsappContactModal({ isOpen, onClose, whatsappNumber }) {
+export default function WhatsappContactModal({ isOpen, onClose, whatsappNumber, initialProjectDetails = "" }) {
   const { lang } = useContext(LangCtx);
   const copy = COPY[lang] || COPY.FR;
   const [firstName, setFirstName] = useState("");
   const [phone, setPhone] = useState("");
   const [country, setCountry] = useState("FR");
-  const [projectType, setProjectType] = useState("");
-  const [projectDetails, setProjectDetails] = useState("");
+  const [email, setEmail] = useState("");
+  const [projectType, setProjectType] = useState(initialProjectDetails ? "other" : "");
+  const [projectDetails, setProjectDetails] = useState(initialProjectDetails.slice(0,300));
   const [fallbackUrl, setFallbackUrl] = useState("");
   const countries = useMemo(() => contactCountries(lang), [lang]);
   const [saving, setSaving] = useState(false);
@@ -93,7 +94,7 @@ export default function WhatsappContactModal({ isOpen, onClose, whatsappNumber }
     setError("");
     setFallbackUrl("");
     try {
-      await submitWhatsappContact({ firstName, phone, country, projectType, projectDetails, lang });
+      await submitWhatsappContact({ firstName, phone, country, projectType, projectDetails, lang, email });
       const message = buildContactMessage({ firstName: normalizeContactName(firstName), projectType, projectDetails: normalizeContactName(projectDetails), lang });
       const url = getWhatsappUrl(whatsappNumber, message);
       try {
@@ -139,6 +140,10 @@ export default function WhatsappContactModal({ isOpen, onClose, whatsappNumber }
                 </div>
               </div>
               <p id="whatsapp-phone-hint" style={{ fontSize: 11, lineHeight: 1.6, margin: "-.6rem 0 0", color: "rgba(245,240,232,.75)" }}>{copy.phoneHint}</p>
+              <label style={labelStyle} htmlFor="whatsapp-email">{({FR:"E-mail (facultatif)",EN:"Email (optional)",ES:"Correo electrónico (opcional)",ZH:"电子邮件（选填）"})[lang] || "E-mail"}
+                <input id="whatsapp-email" name="email" autoComplete="email" type="email" maxLength={254} value={email}
+                  onChange={e => setEmail(e.target.value)} disabled={saving} style={inputStyle} />
+              </label>
               <label style={labelStyle} htmlFor="whatsapp-project">{copy.project}
                 <select id="whatsapp-project" name="project" required value={projectType} onChange={e => setProjectType(e.target.value)} disabled={saving} style={{ ...inputStyle, background: "#0a0602" }}>
                   <option value="" disabled>{copy.chooseProject}</option>

@@ -39,8 +39,10 @@ async function notifyContact(leadId) {
   } catch { return false; }
 }
 
-export async function submitWhatsappContact({ firstName, phone, country = "FR", projectType, projectDetails = "", lang = "FR" }) {
+export async function submitWhatsappContact({ firstName, phone, country = "FR", projectType, projectDetails = "", lang = "FR", email = "" }) {
   const name = normalizeContactName(firstName);
+  const mail = String(email).trim().toLowerCase();
+  if (mail && (mail.length > 254 || !/^[^\s<>,@]+@[^\s<>,@]+\.[^\s<>,@]+$/.test(mail))) throw new Error("invalid_contact");
   const normalizedPhone = normalizeContactPhone(phone, country);
   if (!name || name.length > 80 || !normalizedPhone) {
     throw new Error("invalid_contact");
@@ -50,7 +52,7 @@ export async function submitWhatsappContact({ firstName, phone, country = "FR", 
   const projectLabel = contactProjectLabel(projectType);
   const relevantDetails = projectType === "other" ? details : "";
   const whatsappMessage = buildContactMessage({ firstName: name, projectType, projectDetails: relevantDetails, lang });
-  const key = JSON.stringify([name.toLocaleLowerCase(), normalizedPhone, country, projectType, relevantDetails]);
+  const key = JSON.stringify([name.toLocaleLowerCase(), normalizedPhone, mail, country, projectType, relevantDetails]);
   if (submissions.has(key)) return submissions.get(key);
 
   const save = (async () => {
@@ -59,6 +61,7 @@ export async function submitWhatsappContact({ firstName, phone, country = "FR", 
       ...context,
       full_name: name,
       phone: normalizedPhone,
+      ...(mail ? { email: mail } : {}),
       request_type: "whatsapp_contact",
       source: "Site GaspardNZ",
       channel: "whatsapp",
@@ -82,8 +85,7 @@ export async function submitWhatsappContact({ firstName, phone, country = "FR", 
     });
     if (!result?.ok || !result?.id) throw new Error("contact_save_failed");
     // The lead stays saved even if SMTP is unavailable. The server logs
-    // each recipient's result; no client acknowledgement is sent, because
-    // this form deliberately collects no email address.
+    // each recipient's result. The email is for Gaspard to reply to, not an automatic client acknowledgement.
     const notificationSent = await notifyContact(result.id);
     return { ...result, notificationSent };
   })();

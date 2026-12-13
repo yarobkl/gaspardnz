@@ -51,7 +51,12 @@ const mailbox = /^[^\s<>,@]+@[^\s<>,@]+\.[^\s<>,@]+$/;
 const smtpCode = (error) => Number(error?.responseCode || 0);
 const preData = (error) => /^(CONN|EHLO|HELO|AUTH(?: .*)?|MAIL FROM|RCPT TO|STARTTLS)$/i.test(String(error?.command || ""));
 
-export async function attemptShowroomNotice({ booking, job, addresses, send }) {
+export function attemptShowroomNotice({ booking, job, addresses, send }) {
+  return attemptTeamNotice({ notice: bookingNotice(booking, addresses), job, addresses, send,
+    messageId: `<showroom-${job.booking_id}@gaspardnz.style>` });
+}
+
+export async function attemptTeamNotice({ notice, job, addresses, send, messageId }) {
   const roles = { primary: emailKey(addresses.to), copy: emailKey(addresses.cc) };
   const wanted = job.pending_targets;
   const failed = [...(job.failed_targets || [])];
@@ -60,8 +65,7 @@ export async function attemptShowroomNotice({ booking, job, addresses, send }) {
       last_error: "Expéditeur ou destinataire SMTP non configuré." };
   }
   const envelope = { from: addresses.from, to: [...new Set(wanted.map((role) => roles[role]))] };
-  const mail = { ...bookingNotice(booking, addresses), envelope,
-    messageId: `<showroom-${job.booking_id}@gaspardnz.style>` };
+  const mail = { ...notice, envelope, messageId };
   let result;
   try {
     result = await send(mail);

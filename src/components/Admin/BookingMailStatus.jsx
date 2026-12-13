@@ -19,7 +19,7 @@ const fmt = (value) => {
     : null;
 };
 
-export default function BookingMailStatus({ bookingId }) {
+export default function BookingMailStatus({ bookingId, leadId }) {
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState({ loading: true });
 
@@ -31,7 +31,10 @@ export default function BookingMailStatus({ bookingId }) {
       if (controller.signal.aborted) return;
       const token = data?.session?.access_token;
       if (!token) throw new Error("Session expirée");
-      const response = await fetch(`/api/booking?route=mail-status&booking_id=${encodeURIComponent(bookingId)}`, {
+      const requestURL = leadId
+        ? `/api/booking?route=contact-mail-status&lead_id=${encodeURIComponent(leadId)}`
+        : `/api/booking?route=mail-status&booking_id=${encodeURIComponent(bookingId)}`;
+      const response = await fetch(requestURL, {
         headers: { Authorization: `Bearer ${token}` },
         signal: controller.signal,
         cache: "no-store",
@@ -43,7 +46,7 @@ export default function BookingMailStatus({ bookingId }) {
       if (!controller.signal.aborted) setResult({ error: true });
     });
     return () => controller.abort();
-  }, [bookingId, revision]);
+  }, [bookingId, leadId, revision]);
 
   const record = result.notification;
   const [label, detail] = record && Object.hasOwn(STATES, record.state) ? STATES[record.state] : record

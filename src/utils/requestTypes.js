@@ -3,7 +3,10 @@ export const REQUEST_TYPE_LABELS = {
   whatsapp_contact: "Contact WhatsApp depuis le site",
   partner_application: "Candidature partenaire",
   partner_contact: "Demande via partenaire",
-  booking_intent: "Demande de rendez-vous",
+  booking_intent: "Clic de réservation (pas une demande)",
 };
 
-export const requestTypeLabel = (type) => REQUEST_TYPE_LABELS[type] || type || "Demande";
+export const requestTypeLabel = (type, metadata) => {
+  if (type === "whatsapp_contact" && metadata?.entry_point === "parler_a_gaspard_ios") return "Contact via l’app iPhone";
+  return (Object.hasOwn(REQUEST_TYPE_LABELS,type) && REQUEST_TYPE_LABELS[type]) || type || "Demande";
+};

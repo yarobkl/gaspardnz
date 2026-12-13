@@ -23,7 +23,6 @@ import useCompactMobile from "./hooks/useCompactMobile.js";
 import MobileHomeCompact from "./components/MobileHomeCompact.jsx";
 import CommunityWhatsAppLink from "./components/CommunityWhatsAppLink.jsx";
 import { useSettings } from "./hooks/useSettings.js";
-import { getWhatsappUrl } from "./utils/whatsappUtil.js";
 
 import SectionDivider from "./components/ui/SectionDivider.jsx";
 
@@ -31,6 +30,7 @@ const AboutSection = lazy(() => import("./components/sections/AboutSection.jsx")
 const HeritageMobile = lazy(() => import("./components/HeritageMobile.jsx"));
 const ShowroomMobile = lazy(() => import("./components/ShowroomMobile.jsx"));
 const GalleryMobile = lazy(() => import("./components/GalleryMobile.jsx"));
+const WhatsappContactModal = lazy(() => import("./components/WhatsappContactModal.jsx"));
 const BookingModal = lazy(() => import("./components/BookingModal.jsx"));
 const ChatBot = lazy(() => import("./components/ChatBot.jsx"));
 const FormulesSection = lazy(() => import("./components/sections/FormulesSection.jsx"));
@@ -94,6 +94,7 @@ const scrollToStableTarget = (id, attempt = 0, lastTop = null) => {
 export default function App() {
   const [splashDone, setSplashDone] = useState(true);
   const [bookingOpen, setBookingOpen] = useState(false);
+  const [formulaContact,setFormulaContact] = useState(null);
   const [boutiqueMode, setBoutiqueMode] = useState(false);
   const [highContrast, setHighContrast] = useState(() => {
     try {
@@ -366,7 +367,7 @@ export default function App() {
                       {mobileSection === "gallery" && <GalleryMobile refEl={galleryRef} />}
                       {mobileSection === "video" && <div ref={videoRef}><VideoSection /></div>}
                       {mobileSection === "wedding" && <WeddingInspirationSection refEl={weddingRef} />}
-                      {mobileSection === "formules" && <FormulesSection refEl={formulesRef} onContact={() => window.open(getWhatsappUrl(settings.whatsappNumber, (APP_COPY[lang] || APP_COPY.FR).waFormula), "_blank")} />}
+                      {mobileSection === "formules" && <FormulesSection refEl={formulesRef} onContact={(name) => setFormulaContact(name || "")} />}
                       {mobileSection === "partners" && <PartnersSection refEl={partenairesRef} />}
                       {mobileSection === "news" && <div ref={actualitesRef}><ActualitesSection /></div>}
                       {mobileSection === "vip" && <div ref={vipRef}><VIPClientsSection /></div>}
@@ -397,7 +398,7 @@ export default function App() {
                 <SectionDivider from="#0a0602" to="#0a0602" />
                 <WeddingInspirationSection refEl={weddingRef} />
                 <SectionDivider from="#0a0602" to="#0d1b3e" />
-                <FormulesSection refEl={formulesRef} onContact={() => window.open(getWhatsappUrl(settings.whatsappNumber, (APP_COPY[lang] || APP_COPY.FR).waFormula), "_blank")} />
+                <FormulesSection refEl={formulesRef} onContact={(name) => setFormulaContact(name || "")} />
                 <SectionDivider from="#0d1b3e" to="#0a0602" />
                 <PartnersSection refEl={partenairesRef} />
                 <SectionDivider from="#0a0602" to="#0a0602" />
@@ -413,6 +414,9 @@ export default function App() {
               </Suspense>
             )}
             <Suspense fallback={null}>
+              {formulaContact !== null && <WhatsappContactModal isOpen whatsappNumber={settings.whatsappNumber}
+                initialProjectDetails={formulaContact ? `Formule : ${formulaContact}` : ""}
+                onClose={() => setFormulaContact(null)} />}
               <BookingModal isOpen={bookingOpen} onClose={() => setBookingOpen(false)} boutiqueMode={boutiqueMode} onSwitchToBooking={() => setBoutiqueMode(false)} />
               <ChatBot onReserver={() => openBooking(false)} onGalerie={() => openMobileSection("gallery", galleryRef)} onShowroom={() => scrollTo(showroomRef)} onFormules={() => openMobileSection("formules", formulesRef)} />
             </Suspense>

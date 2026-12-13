@@ -16,11 +16,12 @@ export function notificationId(leadId, recipient) {
 export function formatContactNotification(lead) {
   const name = sanitizeText(lead.full_name, 80);
   const phone = sanitizeText(lead.phone, 30);
+  const email = sanitizeText(lead.email, 254);
   const project = sanitizeText(lead.metadata?.project_label || "Projet non précisé", 150);
   const details = sanitizeText(lead.metadata?.project_details || "", 300);
   const date = new Date(lead.created_at).toLocaleString("fr-FR", { timeZone: "Europe/Paris" });
   const whatsapp = `https://wa.me/${phone.replace(/\D/g, "")}`;
-  const text = `NOUVELLE DEMANDE CLIENT — GASPARDNZ\n\nPrénom : ${name}\nTéléphone : ${phone}\nPays : ${sanitizeText(lead.metadata?.country_code, 10)} (${sanitizeText(lead.metadata?.calling_code, 10)})\nProjet : ${project}${details ? `\nPrécisions : ${details}` : ""}\nReçue le : ${date} (heure de Paris)\nSource : ${requestOriginLabel(lead.metadata?.submission_origin) || "Non précisée"} · Parler à Gaspard\n\nMessage préparé par le client :\n${sanitizeText(lead.message, 2000)}\n\nContacter le prospect sur WhatsApp : ${whatsapp}\nRetrouver la demande dans le CRM : https://gaspardnz.style/admin\n\nLes coordonnées ont été validées sur le site. L’envoi du message WhatsApp par le client n’est pas confirmé.`;
+  const text = `NOUVELLE DEMANDE CLIENT — GASPARDNZ\n\nPrénom : ${name}\nTéléphone : ${phone}\nE-mail : ${email || "Non renseigné"}\nPays : ${sanitizeText(lead.metadata?.country_code, 10)} (${sanitizeText(lead.metadata?.calling_code, 10)})\nProjet : ${project}${details ? `\nPrécisions : ${details}` : ""}\nReçue le : ${date} (heure de Paris)\nSource : ${lead.metadata?.entry_point === "parler_a_gaspard_ios" ? "App iPhone" : (requestOriginLabel(lead.metadata?.submission_origin) || "Site web")} · Parler à Gaspard\n\nMessage préparé par le client :\n${sanitizeText(lead.message, 2000)}\n\nContacter le prospect sur WhatsApp : ${whatsapp}\nRetrouver la demande dans le CRM : https://gaspardnz.style/admin\n\nLes coordonnées ont été validées sur le site. L’envoi du message WhatsApp par le client n’est pas confirmé.`;
   return {
     subject: sanitizeText(`Nouvelle demande — ${name} — ${project}`, 180),
     text,
@@ -49,8 +50,20 @@ async function claimNotification(db, lead, recipient, subject) {
 }
 
 export default async function handler(req, res) {
+  const origin = req.headers.origin;
+  const native = origin === "capacitor://localhost";
+  if (native) {
+    res.setHeader("Access-Control-Allow-Origin", "capacitor://localhost");
+    res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    res.setHeader("Vary", "Origin");
+  }
+  if (req.method === "OPTIONS") {
+    return native && String(req.headers["access-control-request-method"]).toUpperCase() === "POST"
+      ? res.status(204).end() : res.status(403).end();
+  }
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
-  if (!isAllowedOrigin(req.headers.origin)) return res.status(403).json({ error: "Origin not allowed" });
+  if (!native && !isAllowedOrigin(origin)) return res.status(403).json({ error: "Origin not allowed" });
   const body = req.body;
   if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(key => key !== "leadId") || !uuid.test(body.leadId || "")) return res.status(400).json({ error: "Invalid contact request" });
   if (!validateEnv()) return res.status(503).json({ success: false, error: "Email service not configured" });
@@ -67,16 +80,24 @@ export default async function handler(req, res) {
     if (!rate.allowed) { res.setHeader("Retry-After", String(rule.windowSeconds)); return res.status(429).json({ success: false, error: "Too many requests" }); }
   }
   try {
-    const { data: lead, error } = await db.from("leads").select("id,full_name,phone,request_type,message,metadata,created_at").eq("id", body.leadId).single();
+    const { data: lead, error } = await db.from("leads").select("id,full_name,email,phone,request_type,message,metadata,created_at").eq("id", body.leadId).single();
     const age = Date.now() - new Date(lead?.created_at).getTime();
     if (error || !lead || lead.request_type !== "whatsapp_contact" || !Number.isFinite(age) || age > 86400000 || age < -60000) return res.status(404).json({ success: false, error: "Contact unavailable" });
+    if (native && lead.metadata?.entry_point !== "parler_a_gaspard_ios") return res.status(404).json({ success: false, error: "Contact unavailable" });
+    if (process.env.GNZ_CLIENT_REQUEST_MAIL_TOKEN) {
+      const queued = await db.from("client_request_mail_outbox").select("state").eq("lead_id", lead.id).maybeSingle();
+      if (queued.error) return res.status(503).json({ success: false, error: "Notification service unavailable" });
+      // These demands already use the shared service. Never also send via this legacy route.
+      if (queued.data) return res.status(200).json({ success: queued.data.state === "sent", managed: true });
+    }
     const content = formatContactNotification(lead);
     const transporter = createTransporter();
     const results = await Promise.allSettled(RECIPIENTS.map(async recipient => {
       const claim = await claimNotification(db, lead, recipient, content.subject);
       if (!claim.send) return claim.sent === true;
       try {
-        const info = await transporter.sendMail({ from: process.env.EMAIL_FROM, to: recipient, ...content });
+        const info = await transporter.sendMail({ from: process.env.EMAIL_FROM, to: RECIPIENTS[0], cc: RECIPIENTS[1],
+          envelope: { from: process.env.EMAIL_FROM, to: [recipient] }, ...content });
         const accepted = (info.accepted || []).some(email => String(email).toLowerCase() === recipient);
         if (!accepted) throw new Error("SMTP recipient not accepted");
         await updateEmailLog(db, claim.id, { status: "sent", provider_message_id: info.messageId || null, sent_at: new Date().toISOString(), error_message: null, failed_at: null });

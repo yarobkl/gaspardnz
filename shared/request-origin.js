@@ -10,5 +10,6 @@ export function requestOriginLabel(value) {
 
 export function recordOriginLabel(record) {
   if (record?.provider === "calcom" || record?.source === "Cal.com") return "Cal.com";
+  if (record?.request_type === "whatsapp_contact" && record?.metadata?.entry_point === "parler_a_gaspard_ios") return "App iPhone";
   return requestOriginLabel(record?.metadata?.submission_origin);
 }

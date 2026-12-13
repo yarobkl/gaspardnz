@@ -3,9 +3,10 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import getRawBody from "raw-body";
 import calcomWebhook from "./_lib/calcom-webhook.js";
 import { createClient } from "@supabase/supabase-js";
-import { consumePersistentRateLimit } from "./send-email.js";
+import { consumePersistentRateLimit, createTransporter, validateEnv } from "./send-email.js";
 import { attemptShowroomNotice } from "./_lib/booking-notifications.js";
-import { readBookingMailStatus } from "./_lib/read-booking-mail-status.js";
+import { processContactOutbox } from "./_lib/contact-mail-worker.js";
+import { readBookingMailStatus, readClientRequestMailStatus } from "./_lib/read-booking-mail-status.js";
 
 import { normalizeRequestOrigin } from "../shared/request-origin.js";
 
@@ -214,6 +215,7 @@ export default async function handler(req, res) {
     const queryRoute = clean(req.query?.route, 30);
     if (queryRoute === "calcom-webhook") return await calcomWebhook(req, res);
     if (queryRoute === "mail-status") return await readBookingMailStatus(req, res, client, getAdmin);
+    if (queryRoute === "contact-mail-status") return await readClientRequestMailStatus(req,res,client,getAdmin);
     if (queryRoute === "notifications-cron") return await runShowroomNotificationCron(req, res, client);
     if (req.method === "POST" && !req.body) {
       try {
@@ -227,6 +229,13 @@ export default async function handler(req, res) {
       }
     }
     const route = queryRoute || clean(req.body?.route, 30);
+    if (route === "contact-mail-worker") {
+      let transport;
+      return await processContactOutbox(req,res,client,{
+        addresses:showroomRecipients(),webhookSecret:process.env.GNZ_CLIENT_REQUEST_MAIL_TOKEN,
+        send:validateEnv() ? (message) => (transport ||= createTransporter()).sendMail(message) : null,
+      });
+    }
     if (route === "availability") return await availability(req, res, client);
     if (route === "request") return await requestBooking(req, res, client);
     if (route === "confirm") return await confirmBooking(req, res, client);
