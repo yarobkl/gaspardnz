@@ -189,7 +189,7 @@ jobs:
                   if refuse.waitForExistence(timeout: 6) && refuse.isHittable { refuse.tap() }
                   sleep(1)
                   // Record a genuine second cold launch after any permission/consent sheets.
-                  XCContext.runActivity(named: "Second démarrage à froid sans invite") { _ in
+                  XCTContext.runActivity(named: "Second démarrage à froid sans invite") { _ in
                       app.terminate()
                       sleep(1)
                       app.launch()
