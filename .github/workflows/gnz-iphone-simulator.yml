@@ -1,0 +1,274 @@
+name: iOS Simulator — validation privée GNZ
+
+on:
+  push:
+    branches:
+      - audit/gnz-iphone-simulator-20261213
+    paths:
+      - .github/workflows/gnz-iphone-simulator.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gnz-iphone-simulator-audit
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    name: GaspardNZ 1.0.20, iPhone 17 Pro
+    if: github.ref == 'refs/heads/audit/gnz-iphone-simulator-20261213'
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      APP_ID: com.gaspardnz.app
+      VITE_GNZ_INTERNAL_BUILD: "false"
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Préparer le véritable bundle
+        run: |
+          npm ci --no-audit --no-fund
+          npm run cap:sync:ios
+          python3 -m pip install --quiet Pillow cryptography
+          python3 ios/scripts/prepare_app_icon.py
+          xcodebuild -version
+          xcrun simctl list devices available
+          mkdir -p "$RUNNER_TEMP/gnz-evidence" "$RUNNER_TEMP/gnz-private"
+      - name: Compiler l’app Release pour le simulateur (non signée)
+        run: |
+          set -o pipefail
+          xcodebuild build -project ios/App/App.xcodeproj -scheme App \
+            -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/GNZDerivedData" \
+            MARKETING_VERSION=1.0.20 CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            | tee "$RUNNER_TEMP/gnz-evidence/compilation.log" | tail -35
+          APP="$RUNNER_TEMP/GNZDerivedData/Build/Products/Release-iphonesimulator/App.app"
+          test -d "$APP"
+          test "$( /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")" = "$APP_ID"
+          test "$( /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Info.plist")" = "1.0.20"
+          test -f "$APP/public/index.html"
+          printf '%s\n' "APP=$APP" >> "$GITHUB_ENV"
+          printf 'Source SHA: %s\nVersion: 1.0.20\nInternal simulator build: %s\n' "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" > "$RUNNER_TEMP/gnz-evidence/build.txt"
+          xcodebuild -version >> "$RUNNER_TEMP/gnz-evidence/build.txt"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "$RUNNER_TEMP/gnz-private/GaspardNZ-simulateur.zip"
+      - name: Démarrer l’iPhone 17 Pro
+        run: |
+          INFO="$(xcrun simctl list devices available -j | python3 -c '
+          import json,re,sys
+          devices=json.load(sys.stdin)["devices"]
+          rows=[(tuple(map(int,re.findall(r"\d+",r))),r,d["udid"]) for r, ds in devices.items()
+            if "SimRuntime.iOS-" in r for d in ds if d.get("isAvailable") and d["name"]=="iPhone 17 Pro"]
+          if not rows: raise SystemExit("iPhone 17 Pro Simulator unavailable")
+          _,runtime,udid=max(rows)
+          print(udid,runtime)')"
+          read -r UDID RUNTIME <<< "$INFO"
+          printf 'UDID=%s\n' "$UDID" >> "$GITHUB_ENV"
+          printf 'Device: iPhone 17 Pro\nRuntime: %s\n' "$RUNTIME" >> "$RUNNER_TEMP/gnz-evidence/build.txt"
+          mkdir -p "$RUNNER_TEMP/gnz-evidence"
+          xcrun simctl boot "$UDID" 2>/dev/null || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState unplugged --batteryLevel 100
+          xcrun simctl ui "$UDID" appearance light
+          xcrun simctl install "$UDID" "$APP"
+      - name: Enregistrer le démarrage réel
+        run: |
+          cat > "$RUNNER_TEMP/gnz-record.py" <<'PY'
+          import os, signal, subprocess, sys, time
+          from pathlib import Path
+          ev = Path(os.environ["RUNNER_TEMP"]) / "gnz-evidence"
+          name, *command = sys.argv[1:]
+          raw = ev / (name + "-raw.mp4")
+          output = ev / (name + ".mp4")
+          with (ev / (name + "-capture.log")).open("w") as log:
+              rec = subprocess.Popen(
+                  ["xcrun", "simctl", "io", os.environ["UDID"], "recordVideo", "--codec=h264", str(raw)],
+                  stdout=log, stderr=subprocess.STDOUT,
+              )
+              try:
+                  time.sleep(0.65)
+                  if rec.poll() is not None:
+                      raise SystemExit("simctl recorder stopped early")
+                  result = subprocess.run(command, check=False)
+              finally:
+                  if rec.poll() is None:
+                      rec.send_signal(signal.SIGINT)
+                      try:
+                          rec.wait(timeout=20)
+                      except subprocess.TimeoutExpired:
+                          rec.kill()
+                          rec.wait()
+              subprocess.run(["ffmpeg","-v","error","-y","-i",str(raw),"-map","0:v:0","-c","copy","-movflags","+faststart",str(output)], check=True)
+              raw.unlink()
+              subprocess.run(["ffprobe","-v","error","-select_streams","v:0","-show_entries",
+                  "stream=codec_name,width,height:format=duration,size","-of","json",str(output)],stdout=log,check=True)
+              sys.exit(result.returncode)
+          PY
+          python3 "$RUNNER_TEMP/gnz-record.py" GaspardNZ-demarrage-iphone-17-pro \
+            bash -c 'xcrun simctl launch "$UDID" "$APP_ID" && sleep 6'
+          xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/gnz-evidence/accueil.png"
+      - name: Préparer et compiler les tests d’interactions
+        id: prepare_ui
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          gem list --installed xcodeproj >/dev/null || gem install --user-install xcodeproj --no-document
+          mkdir -p ios/App/GNZUITests
+          cat > ios/App/GNZUITests/GNZUITests.swift <<'SWIFT'
+          import XCTest
+
+          final class GNZUITests: XCTestCase {
+              struct Entry { let label: String; let heading: String? }
+              func testColdLaunchAndNativeTabs() {
+                  continueAfterFailure = false
+                  let app = XCUIApplication(bundleIdentifier: "com.gaspardnz.app")
+                  app.launchArguments += ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
+                  app.launch()
+                  let entries: [Entry] = [
+                    .init(label: "Accueil", heading: nil),
+                    .init(label: "Services", heading: nil),
+                    .init(label: "Galerie", heading: nil),
+                    .init(label: "Actualités", heading: "Actualités"),
+                    .init(label: "Plus", heading: "L'univers GaspardNZ")
+                  ]
+                  let native = app.buttons["Accueil"].firstMatch
+                  XCTAssertTrue(native.waitForExistence(timeout: 20), "La barre native doit apparaître après le démarrage")
+                  let refuse = app.webViews.firstMatch.buttons.containing(NSPredicate(format: "label CONTAINS[c] %@", "refuser")).firstMatch
+                  if refuse.waitForExistence(timeout: 4) && refuse.isHittable { refuse.tap() }
+                  func tab(_ label: String) -> XCUIElement {
+                      app.buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex
+                          .filter { $0.frame.midY > app.frame.height * 0.7 }
+                          .max(by: { $0.frame.midY < $1.frame.midY }) ?? app.buttons[label].firstMatch
+                  }
+                  sleep(1)
+                  for item in entries.dropFirst() {
+                      let button = tab(item.label)
+                      XCTAssertTrue(button.exists && button.isHittable, "Onglet indisponible : \(item.label)")
+                      button.tap()
+                      let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: button)
+                      XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 4), .completed, "Onglet natif non sélectionné : \(item.label)")
+                      if let title = item.heading {
+                          let heading = app.webViews.firstMatch.staticTexts[title].firstMatch
+                          XCTAssertTrue(heading.waitForExistence(timeout: 8), "La page \(title) doit répondre à la barre iOS")
+                      }
+                      sleep(1)
+                  }
+                  let more = tab("Plus")
+                  let home = tab("Accueil")
+                  more.press(forDuration: 0.06, thenDragTo: home)
+                  let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: home)
+                  XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 4), .completed, "Le glissement doit sélectionner Accueil")
+                  sleep(2)
+              }
+          }
+          SWIFT
+          ruby -r xcodeproj <<'RUBY'
+          project = Xcodeproj::Project.open('ios/App/App.xcodeproj')
+          app = project.targets.find { |t| t.name == 'App' } or raise 'App target missing'
+          tests = project.new_target(:ui_test_bundle, 'GNZUITests', :ios, '15.0')
+          tests.add_dependency(app)
+          group = project.main_group.new_group('GNZUITests', 'GNZUITests')
+          tests.source_build_phase.add_file_reference(group.new_file('GNZUITests.swift'))
+          tests.build_configurations.each do |config|
+            config.build_settings['GENERATE_INFOPLIST_FILE'] = 'YES'
+            config.build_settings['SWIFT_VERSION'] = '5.0'
+            config.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.gaspardnz.app.GNZUITests'
+            config.build_settings['TEST_TARGET_NAME'] = 'App'
+          end
+          project.save
+          scheme = Xcodeproj::XCScheme.new
+          scheme.configure_with_targets(app, tests)
+          scheme.test_action.build_configuration = 'Release'
+          scheme.save_as(project.path, 'GNZSimulatorQA', true)
+          RUBY
+          xcodebuild build-for-testing -project ios/App/App.xcodeproj -scheme GNZSimulatorQA \
+            -configuration Release -sdk iphonesimulator \
+            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/GNZDerivedData" \
+            MARKETING_VERSION=1.0.20 CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            | tee "$RUNNER_TEMP/gnz-evidence/ui-test-compilation.log" | tail -35
+      - name: Tester et enregistrer les onglets
+        id: ui
+        if: steps.prepare_ui.outcome == 'success'
+        continue-on-error: true
+        run: |
+          # Un seul simulateur (aucun clone) pour filmer le même écran que le test.
+          # Les seules actions sont la navigation et, si proposé, le refus du suivi facultatif.
+          python3 "$RUNNER_TEMP/gnz-record.py" GaspardNZ-onglets-iphone-17-pro \
+            bash -c 'set -o pipefail
+              xcodebuild test-without-building -project ios/App/App.xcodeproj -scheme GNZSimulatorQA \
+                -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/GNZDerivedData" \
+                -parallel-testing-enabled NO -only-testing:GNZUITests \
+                -resultBundlePath "$RUNNER_TEMP/gnz-evidence/GNZUITests.xcresult" \
+                | tee "$RUNNER_TEMP/gnz-evidence/ui-test.log" | tail -55
+            '
+      - name: Chiffrer avant toute publication d’artefact
+        if: always()
+        run: |
+          set -eu
+          umask 077
+          mkdir -p "$RUNNER_TEMP/gnz-encrypted"
+          if test -f "$RUNNER_TEMP/gnz-evidence/build.txt"; then
+            printf '%s\n' 'UI-test compilation: ${{ steps.prepare_ui.outcome }}' 'UI-test execution: ${{ steps.ui.outcome }}' >> "$RUNNER_TEMP/gnz-evidence/build.txt"
+            ditto -c -k --sequesterRsrc --keepParent "$RUNNER_TEMP/gnz-evidence" "$RUNNER_TEMP/gnz-private/GaspardNZ-preuves.zip"
+          fi
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from cryptography.hazmat.primitives import hashes, serialization
+          from cryptography.hazmat.primitives.asymmetric import padding
+          from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+          public = serialization.load_pem_public_key(b"""-----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAkHYvYKmhi3AAP0hgFo8Z
+          pUPWJ13ipLDJYVcWPQ65H0nx7b57uQ0v3sBudNEh7iniRtgaI+9HlkGoaYz75g23
+          C7USlYFfigPzWM4CzG6nTeqask04HAZUWOsRQY1zKukW6PpTYBAizf9woxjUDRbJ
+          LurifQCfyJXjARyfZ9eNGafUFPzd9huqDiLXZnYbljjpKG9EXE6oWAUjImEHW3oN
+          LI82saqNoSNJFTph6qfb9oyEh0s1quliIIuY+xdjVAPMWrhAsGb6Z+aLZGC8vbwI
+          VjTKMejrsK5zE1jd6QZDNNjzG/TLA+bqMjdjg3Ka567z9FESrV988csVIKco47NY
+          3glbGOgEQB7NjDmr/LtRKK6XZrzmY5hX7sLKSG9WQXKJTVkVLdyVo/o38w6uwMk7
+          8c7p4GS+gAq5wHR8y9yU5eNVnnW5iZY6mmzTqMt/Xs35RRVP2om+NptbX5vt0o8s
+          aEKpt2M1kok6tOXiPKmhRBNPCG06Xeg/w2M9IkDH+9c3AgMBAAE=
+          -----END PUBLIC KEY-----""")
+          root = Path(os.environ["RUNNER_TEMP"])
+          for archive in (root / "gnz-private").glob("*.zip"):
+              key = AESGCM.generate_key(bit_length=256)
+              nonce = os.urandom(12)
+              wrapped = public.encrypt(key, padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None))
+              contents = b"GNZQA1\0" + len(wrapped).to_bytes(2, "big") + wrapped + nonce
+              sealed = contents + AESGCM(key).encrypt(nonce, archive.read_bytes(), contents)
+              (root / "gnz-encrypted" / (archive.name + ".enc")).write_bytes(sealed)
+          PY
+      - name: Conserver l’archive de simulateur chiffrée
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GNZ-simulateur-chiffre
+          path: ${{ runner.temp }}/gnz-encrypted/GaspardNZ-simulateur.zip.enc
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Conserver captures, vidéos et diagnostic chiffrés
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GNZ-preuves-chiffrees
+          path: ${{ runner.temp }}/gnz-encrypted/GaspardNZ-preuves.zip.enc
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Statut des vérifications
+        if: always()
+        run: |
+          printf '%s\n' 'Archive de simulateur uniquement (aucune signature de distribution et aucun envoi Apple).' >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' 'Compilation des tests UI : ${{ steps.prepare_ui.outcome }}' 'Exécution des tests UI : ${{ steps.ui.outcome }}' >> "$GITHUB_STEP_SUMMARY"
+          test '${{ steps.ui.outcome }}' = success
