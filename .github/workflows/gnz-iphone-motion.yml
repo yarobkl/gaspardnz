@@ -137,8 +137,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/gnz-evidence"
           xcrun simctl boot "$UDID" 2>/dev/null || true
           xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState unplugged --batteryLevel 100
-          xcrun simctl ui "$UDID" appearance light
+          xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState discharging --batteryLevel 100 || echo "Status bar override skipped"
+          xcrun simctl ui "$UDID" appearance light || echo "Appearance override skipped"
           xcrun simctl install "$UDID" "$APP"
       - name: Enregistrer le démarrage réel
         run: |
