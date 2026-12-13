@@ -1,3 +1,4 @@
+import { currentSubmissionOrigin } from "./submissionOrigin.js";
 import { trackEvent } from "./adminAnalytics.js";
 import { sendPublicEventWithRetry } from "./supabaseClient.js";
 import { getTrackingContext } from "./siteTracking.js";
@@ -37,7 +38,7 @@ export const submitPartnerApplication = async (data) => {
       request_type: "partner_application",
       channel: "partner_application",
       message: [application.trade, application.company, application.city, application.message].filter(Boolean).join(" · "),
-      metadata: { trade: application.trade, company: application.company || null, city: application.city || null, portfolio: application.portfolio || null },
+      metadata: { submission_origin: currentSubmissionOrigin(), trade: application.trade, company: application.company || null, city: application.city || null, portfolio: application.portfolio || null },
     };
     const crm = await sendPublicEventWithRetry("lead", leadPayload);
     if (!crm?.ok) throw new Error("La candidature n'a pas pu être enregistrée.");
