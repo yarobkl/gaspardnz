@@ -1,4 +1,4 @@
-name: iOS Simulator — validation privée GNZ signature et dock
+name: iOS Simulator — validation privée GNZ ouverture page tournée
 
 on:
   push:
@@ -50,7 +50,7 @@ jobs:
           from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
           secret = base64.b64decode(os.environ.pop("GNZ_MOTION_KEY"), validate=True)
-          source = Path(".github/qa/gnz-iphone-motion.enc").read_bytes()
+          source = base64.b64decode(Path(".github/qa/gnz-iphone-motion.enc").read_bytes().strip(), validate=True)
           if len(secret) != 32 or not (35 < len(source) <= 35_000_000) or not source.startswith(b"GNZMO1\0"):
               raise ValueError("Malformed encrypted QA input")
           nonce = source[7:19]
@@ -313,7 +313,7 @@ jobs:
                       }
                       return visibleWebElement(predicate)
                   }
-                  for label in ["Actualités", "Galerie", "Plus"] {
+                  for label in ["Plus", "Actualités", "Galerie"] {
                       let button = tab(label)
                       XCTAssertTrue(button.waitForExistence(timeout: 25) && button.isHittable)
                       button.tap()
@@ -326,12 +326,13 @@ jobs:
                       dock("\(label)-apres-defilement", button, fixedAt: position)
                       if label == "Galerie" {
                           // Galleries are album-backed; the public French UI labels the categories.
-                          for _ in 0..<4 {
-                              if web.buttons["Mariage"].firstMatch.isHittable { break }
-                              viewportSwipe(false)
-                              sleep(1)
-                          }
-                          let albums = web.buttons["Mariage"].firstMatch
+                          // Revisit Galerie from a different tab to use the normal top reset.
+                          tab("Actualités").tap()
+                          sleep(1)
+                          button.tap()
+                          sleep(1)
+                          let albumLabel = NSPredicate(format: "label ==[cd] %@", "Mariage")
+                          let albums = web.descendants(matching: .any).matching(albumLabel).firstMatch
                           XCTAssertTrue(albums.exists && albums.isHittable, "Album/category filter unreachable")
                           albums.tap()
                           sleep(1)
@@ -483,15 +484,15 @@ jobs:
           from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
           public = serialization.load_pem_public_key(b"""-----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAkHYvYKmhi3AAP0hgFo8Z
-          pUPWJ13ipLDJYVcWPQ65H0nx7b57uQ0v3sBudNEh7iniRtgaI+9HlkGoaYz75g23
-          C7USlYFfigPzWM4CzG6nTeqask04HAZUWOsRQY1zKukW6PpTYBAizf9woxjUDRbJ
-          LurifQCfyJXjARyfZ9eNGafUFPzd9huqDiLXZnYbljjpKG9EXE6oWAUjImEHW3oN
-          LI82saqNoSNJFTph6qfb9oyEh0s1quliIIuY+xdjVAPMWrhAsGb6Z+aLZGC8vbwI
-          VjTKMejrsK5zE1jd6QZDNNjzG/TLA+bqMjdjg3Ka567z9FESrV988csVIKco47NY
-          3glbGOgEQB7NjDmr/LtRKK6XZrzmY5hX7sLKSG9WQXKJTVkVLdyVo/o38w6uwMk7
-          8c7p4GS+gAq5wHR8y9yU5eNVnnW5iZY6mmzTqMt/Xs35RRVP2om+NptbX5vt0o8s
-          aEKpt2M1kok6tOXiPKmhRBNPCG06Xeg/w2M9IkDH+9c3AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAlupRAnyOJG0YKUle7KPG
+          V2udi1OsPpRx+wN9uALxiND6t+MbQSdyPexkwrpeZcpGoheJ98kLkMZ7YECx+fPp
+          M1JS8OTGuRM/dZa2OB4iwZYNh8aPa+ohDwRQGa7p7lwXgd74ads/+rYnd8DH2dum
+          j6uiYh8cuYdTPDyMl1cfv9hgo4clNQ0ftpXItKkfSEZ9DIvY4rTrH+PcQctldcXR
+          m/oepTWWP6i5huJ+OWV5qnZJn9LYBQVVU32X0rWs26qzRVmTtizmUmG8vVEViYpD
+          SIg0hH8uAL4TrHmiq9hSlRZH3WsaxqKa9xg8UsCnAV2+MugZtsPythj9Uw8bU1mE
+          usYwnmRbVwFxl0pPFSlHGYOp+YMvRRySYQCR7Yy57wbJx5NGKrnFV0sDaDGmR657
+          vlvRaSQD3pvh0bGsmBj3JDgaux4vlpaSfYqvkxpLDbitXkOmVCXvIltAaIRoTPbx
+          VmLAH59mA78fNjHuu6RDYOqS9cKvooZf7DfENWGWl9YJAgMBAAE=
           -----END PUBLIC KEY-----""")
           root = Path(os.environ["RUNNER_TEMP"])
           for archive in (root / "gnz-private").glob("*.zip"):
