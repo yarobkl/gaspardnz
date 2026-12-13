@@ -1,10 +1,5 @@
-// PartnerApplicationModal ne bloque jamais l'affichage de la confirmation
-// sur le réseau (le visiteur voit "envoyé" tout de suite). Si les 3
-// tentatives de submitPartnerApplication échouent (réseau coupé, Supabase
-// indisponible), la candidature était jusqu'ici perdue en silence : le
-// professionnel croit avoir postulé, Gaspard ne reçoit jamais rien, et rien
-// n'en garde trace nulle part. Ce module garde la candidature en local pour
-// la retenter plus tard (prochaine visite, retour du réseau).
+// If the server cannot acknowledge an application, retain the draft locally
+// and say explicitly that it has not yet been sent.
 const QUEUE_KEY = "gnz_partner_application_queue";
 const MAX_QUEUE = 20;
 
@@ -21,13 +16,14 @@ const readQueue = () => {
 const writeQueue = (queue) => {
   try {
     localStorage.setItem(QUEUE_KEY, JSON.stringify(queue.slice(-MAX_QUEUE)));
-  } catch {}
+    return true;
+  } catch { return false; }
 };
 
 export const enqueuePartnerApplication = (data) => {
   const queue = readQueue();
   queue.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, data, queuedAt: Date.now() });
-  writeQueue(queue);
+  return writeQueue(queue);
 };
 
 export const getQueuedPartnerApplications = () => readQueue();
