@@ -1,3 +1,4 @@
+import { currentSubmissionOrigin } from "./submissionOrigin.js";
 import { sendPublicEvent } from "./supabaseClient.js";
 import { Capacitor } from "@capacitor/core";
 import { SITE_URL } from "../constants.js";
@@ -70,6 +71,7 @@ export async function submitWhatsappContact({ firstName, email = "", phone, coun
       message: relevantDetails && projectType !== "other" ? `${whatsappMessage}\nDétails du projet / créneau souhaité : ${relevantDetails}` : whatsappMessage,
       metadata: {
         entry_point: isIosApp ? "parler_a_gaspard_ios" : "parler_a_gaspard",
+        submission_origin: currentSubmissionOrigin(),
         country_code: country,
         calling_code: `+${getCountryCallingCode(country)}`,
         project_type: projectType,
