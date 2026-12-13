@@ -249,6 +249,12 @@ jobs:
 
           final class GNZUITests: XCTestCase {
               struct Entry { let label: String; let heading: String? }
+              func storeScreen(_ name: String) {
+                  let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                  attachment.name = name
+                  attachment.lifetime = .keepAlways
+                  add(attachment)
+              }
               func testColdLaunchAndNativeTabs() {
                   continueAfterFailure = false
                   let app = XCUIApplication(bundleIdentifier: "com.gaspardnz.app")
@@ -271,6 +277,7 @@ jobs:
                           .max(by: { $0.frame.midY < $1.frame.midY }) ?? app.buttons[label].firstMatch
                   }
                   sleep(1)
+                  storeScreen("01-Accueil-native")
                   for item in entries.dropFirst() {
                       let button = tab(item.label)
                       XCTAssertTrue(button.exists && button.isHittable, "Onglet indisponible : \(item.label)")
@@ -282,6 +289,7 @@ jobs:
                           XCTAssertTrue(heading.waitForExistence(timeout: 8), "La page \(title) doit répondre à la barre iOS")
                       }
                       sleep(1)
+                      storeScreen("Onglet-\(item.label)")
                   }
                   let more = tab("Plus")
                   let home = tab("Accueil")
@@ -289,6 +297,7 @@ jobs:
                   let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: home)
                   XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 4), .completed, "Le glissement doit sélectionner Accueil")
                   sleep(2)
+                  storeScreen("Retour-Accueil-par-glissement")
               }
           }
           SWIFT
@@ -332,6 +341,14 @@ jobs:
                 -resultBundlePath "$RUNNER_TEMP/gnz-evidence/GNZUITests.xcresult" \
                 > "$RUNNER_TEMP/gnz-evidence/ui-test.log" 2>&1
             '
+      - name: Récupérer les captures XCTest
+        if: always()
+        run: |
+          RESULT="$RUNNER_TEMP/gnz-evidence/GNZUITests.xcresult"
+          if [[ -d "$RESULT" ]]; then
+            xcrun xcresulttool export attachments --path "$RESULT" --output-path "$RUNNER_TEMP/gnz-evidence/xctest-attachments" \
+              > "$RUNNER_TEMP/gnz-evidence/ui-attachment-export.log" 2>&1 || true
+          fi
       - name: Chiffrer avant toute publication d’artefact
         if: always()
         run: |
