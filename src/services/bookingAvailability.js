@@ -1,3 +1,4 @@
+import { currentSubmissionOrigin } from "./submissionOrigin.js";
 import { Capacitor, CapacitorHttp } from "@capacitor/core";
 
 const endpoint = (path) => Capacitor.isNativePlatform() ? `https://gaspardnz.style${path}` : path;
@@ -24,7 +25,8 @@ export async function listBookingAvailability() {
   return payload.availability || [];
 }
 
-export async function requestBooking(values) {
+export async function requestBooking(fields) {
+  const values = { ...fields, submission_origin: currentSubmissionOrigin() };
   if (Capacitor.isNativePlatform()) {
     const response = await CapacitorHttp.post({ url: endpoint("/api/booking?route=request"), headers: { "Content-Type": "application/json" }, data: values });
     const payload = parseNativeResponse(response);
