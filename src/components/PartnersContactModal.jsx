@@ -1,12 +1,18 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { GOLD, CREAM } from "../constants.js";
-import { useTr } from "../context.jsx";
+import { LangCtx, useTr } from "../context.jsx";
 import { useFocusTrap } from "../hooks/useFocusTrap.js";
 import { useEscapeKey } from "../hooks/useEscapeKey.js";
 import { trackPartnerContact, sendPartnerContactEmail } from "../services/partnerTracking.js";
 import Portal from "./ui/Portal.jsx";
 
+const SUBMISSION_COPY = {
+  FR: { sending: "Envoi en cours…", saved: "Votre demande a bien été enregistrée.", error: "La demande n’a pas été enregistrée. Réessayez." },
+  EN: { sending: "Sending…", saved: "Your request has been saved.", error: "The request was not saved. Please try again." },
+  ES: { sending: "Enviando…", saved: "Tu solicitud se ha guardado.", error: "No se pudo guardar la solicitud. Inténtalo de nuevo." },
+  ZH: { sending: "正在发送…", saved: "您的请求已保存。", error: "未能保存请求，请重试。" },
+};
 const EMPTY_FORM = {
   name: "",
   email: "",
@@ -27,12 +33,16 @@ const cleanLine = (value) =>
 
 const PartnersContactModal = ({ isOpen, onClose, partner }) => {
   const t = useTr();
+  const { lang } = useContext(LangCtx);
+  const copy = SUBMISSION_COPY[lang] || SUBMISSION_COPY.FR;
   const focusTrapRef = useFocusTrap(isOpen);
-  useEscapeKey(isOpen, onClose);
+  const busy = useRef(false);
+  const close = () => { if (!busy.current) onClose(); };
+  useEscapeKey(isOpen, close);
   const [formData, setFormData] = useState(EMPTY_FORM);
   const [website, setWebsite] = useState("");
   const [formStartedAt, setFormStartedAt] = useState(() => Date.now());
-  const [submitted, setSubmitted] = useState(false);
+  const [submission, setSubmission] = useState("idle");
 
   // Chaque ouverture repart avec un challenge temporel neuf et un honeypot vide.
   // Ces valeurs ne sont pas des données métier et ne sont jamais envoyées au CRM.
@@ -40,6 +50,7 @@ const PartnersContactModal = ({ isOpen, onClose, partner }) => {
     if (!isOpen) return;
     setWebsite("");
     setFormStartedAt(Date.now());
+    setSubmission("idle");
   }, [isOpen]);
 
   const handleChange = (e) => {
@@ -47,10 +58,11 @@ const PartnersContactModal = ({ isOpen, onClose, partner }) => {
     setFormData(prev => ({ ...prev, [name]: value }));
   };
 
-  // Confirmation immédiate : l'enregistrement dans le CRM part en
-  // arrière-plan (avec nouveaux essais), le client n'attend pas le réseau.
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (busy.current) return;
+    busy.current = true;
+    setSubmission("sending");
     const safeData = {
       ...formData,
       name: cleanLine(formData.name),
@@ -63,20 +75,23 @@ const PartnersContactModal = ({ isOpen, onClose, partner }) => {
       formStartedAt,
     };
 
-    trackPartnerContact(partner.id, safeData).then((trackResult) => {
-      if (!trackResult.success) return;
-      sendPartnerContactEmail(partner.id, partner.email || "", safeData, partner.status, partner.name);
-    });
-
-    setSubmitted(true);
-    setFormData(EMPTY_FORM);
-    setWebsite("");
-    setFormStartedAt(Date.now());
-
-    setTimeout(() => {
-      setSubmitted(false);
-      onClose();
-    }, 2000);
+    try {
+      const result = await trackPartnerContact(partner.id, safeData);
+      if (!result?.success) {
+        setSubmission("error");
+        return;
+      }
+      setSubmission("saved");
+      setFormData(EMPTY_FORM);
+      setWebsite("");
+      setFormStartedAt(Date.now());
+      // The confirmed result is CRM registration, not SMTP delivery.
+      void sendPartnerContactEmail(partner.id, partner.email || "", safeData, partner.status, partner.name);
+    } catch {
+      setSubmission("error");
+    } finally {
+      busy.current = false;
+    }
   };
 
   return (
@@ -88,7 +103,7 @@ const PartnersContactModal = ({ isOpen, onClose, partner }) => {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
-          onClick={onClose}
+          onClick={close}
           style={{
             position: "fixed",
             inset: 0,
@@ -119,17 +134,16 @@ const PartnersContactModal = ({ isOpen, onClose, partner }) => {
               overflowY: "auto",
             }}>
 
-            {submitted ? (
+            {submission === "saved" ? (
               <motion.div
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 style={{ textAlign: "center" }}>
-                <h2 style={{ color: GOLD, fontFamily: "'Bebas Neue', sans-serif", fontSize: "24px", margin: "0 0 1rem 0" }}>
+                <h2 id="partner-modal-title" style={{ color: GOLD, fontFamily: "'Bebas Neue', sans-serif", fontSize: "24px", margin: "0 0 1rem 0" }}>
                   {t("partners_form_success") || "Merci!"}
                 </h2>
-                <p style={{ color: CREAM, fontFamily: "'Cormorant Garamond', serif", fontSize: "16px" }}>
-                  {t("partners_form_success_msg") || "Vous recevrez une réponse sous 24h"}
-                </p>
+                <p role="status" style={{ color: CREAM, fontFamily: "'Cormorant Garamond', serif", fontSize: "16px" }}>{copy.saved}</p>
+                <button type="button" onClick={close}>{t("close")}</button>
               </motion.div>
             ) : (
               <>
@@ -138,7 +152,7 @@ const PartnersContactModal = ({ isOpen, onClose, partner }) => {
                     {t("partners_form_title") || "Contactez ce partenaire"}
                   </h2>
                   <button
-                    onClick={onClose}
+                    type="button" onClick={close} disabled={submission === "sending"}
                     aria-label={t("close")}
                     style={{
                       background: "none",
@@ -156,7 +170,7 @@ const PartnersContactModal = ({ isOpen, onClose, partner }) => {
                   {partner.name}
                 </p>
 
-                <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "1.2rem" }}>
+                <form onSubmit={handleSubmit} aria-busy={submission === "sending"} style={{ display: "flex", flexDirection: "column", gap: "1.2rem" }}>
                   <div
                     aria-hidden="true"
                     style={{ position: "absolute", left: "-10000px", width: "1px", height: "1px", overflow: "hidden" }}>
@@ -323,8 +337,9 @@ const PartnersContactModal = ({ isOpen, onClose, partner }) => {
                     />
                   </div>
 
+                  {submission === "error" && <p role="alert" style={{ color: CREAM }}>{copy.error}</p>}
                   <motion.button
-                    type="submit"
+                    type="submit" disabled={submission === "sending"}
                     whileHover={{ background: `${GOLD}20` }}
                     whileTap={{ scale: 0.98 }}
                     style={{
@@ -339,7 +354,7 @@ const PartnersContactModal = ({ isOpen, onClose, partner }) => {
                       cursor: "pointer",
                       borderRadius: "4px",
                     }}>
-                    {t("partners_form_submit") || "Envoyer"}
+                    {submission === "sending" ? copy.sending : t("partners_form_submit") || "Envoyer"}
                   </motion.button>
                 </form>
               </>
