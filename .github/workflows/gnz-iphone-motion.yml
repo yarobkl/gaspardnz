@@ -141,100 +141,10 @@ jobs:
           xcrun simctl ui "$UDID" appearance light || echo "Appearance override skipped"
           xcrun simctl install "$UDID" "$APP"
           open -a Simulator --args -CurrentDeviceUDID "$UDID" || true
-      - name: Enregistrer le démarrage réel
+      - name: Confirmer le lancement sur le simulateur
         run: |
-          cat > "$RUNNER_TEMP/gnz-record.py" <<'PY'
-          import contextlib, json, os, shutil, signal, subprocess, sys, threading, time
-          from pathlib import Path
-          ev = Path(os.environ["RUNNER_TEMP"]) / "gnz-evidence"
-          udid = os.environ["UDID"]
-          name, *command = sys.argv[1:]
-          raw = ev / (name + "-raw.mov")
-          output = ev / (name + ".mp4")
-          frames = ev / (name + "-frames")
-          frames.mkdir(exist_ok=True)
-          started = time.monotonic()
-          stop = threading.Event()
-          timestamps = []
-          simctl = subprocess.check_output(["xcrun","--find","simctl"], text=True).strip()
-
-          def sample_display():
-              index = 0
-              while not stop.is_set():
-                  before = time.monotonic()
-                  path = frames / f"{index:05d}.png"
-                  try:
-                      shot = subprocess.run(["xcrun", "simctl", "io", udid, "screenshot", str(path)],
-                          stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,timeout=12)
-                      if shot.returncode == 0 and path.is_file() and path.stat().st_size >= 1500:
-                          timestamps.append({"file": path.name, "elapsed": before - started})
-                          index += 1
-                      else:
-                          if index == 0 and shot.stderr:
-                              (frames / "capture-diagnostic.txt").write_bytes(shot.stderr[-1000:])
-                          path.unlink(missing_ok=True)
-                      if index >= 500: break
-                  except (subprocess.TimeoutExpired, OSError):
-                      path.unlink(missing_ok=True)
-                  stop.wait(max(0.0, 0.23-(time.monotonic()-before)))
-
-          result = None
-          with (ev / (name + "-capture.log")).open("w") as log:
-              rec = subprocess.Popen(
-                  [simctl, "io", udid, "recordVideo", "--codec=hevc", str(raw)],
-                  stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
-              )
-              samples = threading.Thread(target=sample_display, daemon=True)
-              samples.start()
-              try:
-                  time.sleep(1.0)
-                  result = subprocess.run(command, check=False)
-              finally:
-                  stop.set()
-                  samples.join(timeout=12)
-                  if rec.poll() is None:
-                      with contextlib.suppress(ProcessLookupError):
-                          os.killpg(rec.pid, signal.SIGINT)
-                      try:
-                          rec.wait(timeout=20)
-                      except subprocess.TimeoutExpired:
-                          with contextlib.suppress(ProcessLookupError):
-                              os.killpg(rec.pid, signal.SIGTERM)
-                          try:
-                              rec.wait(timeout=5)
-                          except subprocess.TimeoutExpired:
-                              with contextlib.suppress(ProcessLookupError):
-                                  os.killpg(rec.pid, signal.SIGKILL)
-                              rec.wait(timeout=5)
-              for _ in range(9):
-                  if raw.is_file() and raw.stat().st_size >= 512: break
-                  time.sleep(0.5)
-              native = False
-              if raw.is_file() and raw.stat().st_size >= 512:
-                  if shutil.which("ffmpeg"):
-                      conversion = subprocess.run(["ffmpeg","-v","error","-y","-i",str(raw),"-map","0:v:0",
-                          "-c","copy","-tag:v","hvc1","-movflags","+faststart",str(output)],stdout=log,stderr=log)
-                      if conversion.returncode == 0:
-                          native = True
-                          raw.unlink()
-                      else:
-                          output.unlink(missing_ok=True)
-                  else:
-                      raw.rename(ev / (name + ".mov"))
-                      native = True
-              if not native and raw.is_file() and raw.stat().st_size == 0:
-                  raw.unlink()
-              (frames / "timestamps.json").write_text(json.dumps(timestamps, indent=2))
-              status = {"capture": "native-hevc" if native else "sampled-simulator-screenshots",
-                  "sampled_frames": len(timestamps), "application_exit": result.returncode}
-              (ev / (name + "-capture-status.json")).write_text(json.dumps(status, indent=2))
-              print(json.dumps(status), file=log)
-              if not native and len(timestamps) < 3:
-                  print("No usable simulator recording or frame sequence", file=log)
-              sys.exit(result.returncode)
-          PY
-          python3 "$RUNNER_TEMP/gnz-record.py" GaspardNZ-demarrage-iphone-17-pro \
-            bash -c 'xcrun simctl launch "$UDID" "$APP_ID" && sleep 14'
+          xcrun simctl launch "$UDID" "$APP_ID"
+          sleep 7
           xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/gnz-evidence/accueil.png"
       - name: Préparer et compiler les tests d’interactions
         id: prepare_ui
@@ -261,7 +171,7 @@ jobs:
                   app.launch()
                   let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
                   let notificationDeny = springboard.buttons.matching(NSPredicate(
-                      format: "label IN %@", ["Don’t Allow", "Don't Allow", "Ne pas autoriser"]
+                      format: "label == %@ OR label == %@ OR label == %@", "Don’t Allow", "Don't Allow", "Ne pas autoriser"
                   )).firstMatch
                   if notificationDeny.waitForExistence(timeout: 7) && notificationDeny.isHittable {
                       notificationDeny.tap()
@@ -275,8 +185,18 @@ jobs:
                   ]
                   let native = app.buttons["Accueil"].firstMatch
                   XCTAssertTrue(native.waitForExistence(timeout: 20), "La barre native doit apparaître après le démarrage")
-                  let refuse = app.webViews.firstMatch.buttons.containing(NSPredicate(format: "label CONTAINS[c] %@", "refuser")).firstMatch
-                  if refuse.waitForExistence(timeout: 4) && refuse.isHittable { refuse.tap() }
+                  let refuse = app.webViews.firstMatch.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "refuser")).firstMatch
+                  if refuse.waitForExistence(timeout: 6) && refuse.isHittable { refuse.tap() }
+                  sleep(1)
+                  // Record a genuine second cold launch after any permission/consent sheets.
+                  XCContext.runActivity(named: "Second démarrage à froid sans invite") { _ in
+                      app.terminate()
+                      sleep(1)
+                      app.launch()
+                      sleep(2)
+                      XCTAssertTrue(app.buttons["Accueil"].firstMatch.waitForExistence(timeout: 20))
+                      storeScreen("Démarrage-à-froid-accueil")
+                  }
                   func tab(_ label: String) -> XCUIElement {
                       app.buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex
                           .filter { $0.frame.midY > app.frame.height * 0.7 }
@@ -307,7 +227,7 @@ jobs:
               }
           }
           SWIFT
-          ruby -r xcodeproj <<'RUBY'
+          ruby -r xcodeproj -r rexml/document <<'RUBY'
           project = Xcodeproj::Project.open('ios/App/App.xcodeproj')
           app = project.targets.find { |t| t.name == 'App' } or raise 'App target missing'
           tests = project.new_target(:ui_test_bundle, 'GNZUITests', :ios, '15.0')
@@ -326,6 +246,12 @@ jobs:
           scheme.configure_with_targets(app, tests)
           scheme.test_action.build_configuration = 'Release'
           scheme.save_as(project.path, 'GNZSimulatorQA', true)
+          scheme_path = project.path.join('xcshareddata/xcschemes/GNZSimulatorQA.xcscheme')
+          document = REXML::Document.new(scheme_path.read)
+          action = document.elements['Scheme/TestAction'] or raise 'Missing TestAction'
+          action.add_attribute('preferredScreenCaptureFormat', 'screenRecording')
+          action.add_attribute('systemAttachmentLifetime', 'keepAlways')
+          scheme_path.open('w') { |out| document.write(out, 2) }
           RUBY
           xcodebuild build-for-testing -project ios/App/App.xcodeproj -scheme GNZSimulatorQA \
             -configuration Release -sdk iphonesimulator \
@@ -338,23 +264,41 @@ jobs:
         if: steps.prepare_ui.outcome == 'success'
         continue-on-error: true
         run: |
-          # Un seul simulateur (aucun clone) pour filmer le même écran que le test.
-          # Les seules actions sont la navigation et, si proposé, le refus du suivi facultatif.
-          python3 "$RUNNER_TEMP/gnz-record.py" GaspardNZ-onglets-iphone-17-pro \
-            bash -c 'set -o pipefail
-              xcodebuild test-without-building -project ios/App/App.xcodeproj -scheme GNZSimulatorQA \
-                -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/GNZDerivedData" \
-                -parallel-testing-enabled NO -only-testing:GNZUITests \
-                -resultBundlePath "$RUNNER_TEMP/gnz-evidence/GNZUITests.xcresult" \
-                > "$RUNNER_TEMP/gnz-evidence/ui-test.log" 2>&1
-            '
-      - name: Refilmer un démarrage sans l’invite système
-        if: steps.ui.outcome == 'success'
-        continue-on-error: true
-        run: |
-          xcrun simctl terminate "$UDID" "$APP_ID" 2>/dev/null || true
-          python3 "$RUNNER_TEMP/gnz-record.py" GaspardNZ-demarrage-sans-invite-iphone-17-pro \
-            bash -c 'xcrun simctl launch "$UDID" "$APP_ID" && sleep 14'
+          # Apple XCTest owns the recording on its actual runner instead of a separate simctl client.
+          QA_RUN="$(python3 - "$RUNNER_TEMP/GNZDerivedData/Build/Products" 2> "$RUNNER_TEMP/gnz-evidence/qa-recorder.log" <<'PY'
+          import plistlib, sys
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          inputs = list(root.glob("GNZSimulatorQA*.xctestrun"))
+          if len(inputs) != 1:
+              inputs = [p for p in root.glob("*.xctestrun") if b"GNZUITests" in p.read_bytes()]
+          if len(inputs) != 1:
+              raise SystemExit("Expected one generated XCTest run")
+          manifest = inputs[0]
+          with manifest.open("rb") as f:
+              settings = plistlib.load(f)
+          target = []
+          for cfg in settings.get("TestConfigurations", []):
+              for options in cfg.get("TestTargets", []):
+                  if "GNZUITests" in options.get("TestBundlePath", ""):
+                      target.append(options)
+          if not target:
+              target = [options for options in settings.values() if isinstance(options, dict) and "GNZUITests" in options.get("TestBundlePath", "")]
+          if not target:
+              raise SystemExit("GNZ XCTest target not found in run description")
+          for options in target:
+              options["PreferredScreenCaptureFormat"] = "screenRecording"
+              options["SystemAttachmentLifetime"] = "keepAlways"
+              options["UserAttachmentLifetime"] = "keepAlways"
+          with manifest.open("wb") as w:
+              plistlib.dump(settings, w)
+          print(str(manifest))
+          PY
+          )"
+          xcodebuild test-without-building -xctestrun "$QA_RUN" \
+            -destination "id=$UDID" -parallel-testing-enabled NO -only-testing:GNZUITests \
+            -resultBundlePath "$RUNNER_TEMP/gnz-evidence/GNZUITests.xcresult" \
+            > "$RUNNER_TEMP/gnz-evidence/ui-test.log" 2>&1
       - name: Récupérer les captures XCTest
         if: always()
         run: |
@@ -372,6 +316,10 @@ jobs:
           if test -f "$RUNNER_TEMP/gnz-evidence/build.txt"; then
             printf '%s\n' 'UI-test compilation: ${{ steps.prepare_ui.outcome }}' 'UI-test execution: ${{ steps.ui.outcome }}' >> "$RUNNER_TEMP/gnz-evidence/build.txt"
             ditto -c -k --sequesterRsrc --keepParent "$RUNNER_TEMP/gnz-evidence" "$RUNNER_TEMP/gnz-private/GaspardNZ-preuves.zip"
+          fi
+          ATTACHMENTS="$RUNNER_TEMP/gnz-evidence/xctest-attachments"
+          if [[ -d "$ATTACHMENTS" ]]; then
+            ditto -c -k --sequesterRsrc --keepParent "$ATTACHMENTS" "$RUNNER_TEMP/gnz-private/GaspardNZ-recording.zip"
           fi
           python3 - <<'PY'
           import os
@@ -400,6 +348,14 @@ jobs:
               sealed = contents + AESGCM(key).encrypt(nonce, archive.read_bytes(), contents)
               (root / "gnz-encrypted" / (archive.name + ".enc")).write_bytes(sealed)
           PY
+      - name: Conserver la capture XCTest chiffrée séparément
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GNZ-motion-capture-XCTest-chiffree
+          path: ${{ runner.temp }}/gnz-encrypted/GaspardNZ-recording.zip.enc
+          if-no-files-found: warn
+          retention-days: 7
       - name: Conserver l’archive de simulateur chiffrée
         if: always()
         uses: actions/upload-artifact@v4
@@ -422,3 +378,4 @@ jobs:
           printf '%s\n' 'Archive de simulateur uniquement (aucune signature de distribution et aucun envoi Apple).' >> "$GITHUB_STEP_SUMMARY"
           printf '%s\n' 'Compilation des tests UI : ${{ steps.prepare_ui.outcome }}' 'Exécution des tests UI : ${{ steps.ui.outcome }}' >> "$GITHUB_STEP_SUMMARY"
           test '${{ steps.ui.outcome }}' = success
+          find "$RUNNER_TEMP/gnz-evidence/xctest-attachments" -type f \( -iname '*.mov' -o -iname '*.mp4' \) -print -quit | grep -q .
