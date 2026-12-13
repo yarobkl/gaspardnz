@@ -79,13 +79,13 @@ jobs:
           mkdir -p "$RUNNER_TEMP/gnz-evidence"
           xcrun simctl boot "$UDID" 2>/dev/null || true
           xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState unplugged --batteryLevel 100
-          xcrun simctl ui "$UDID" appearance light
+          xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState discharging --batteryLevel 100 || echo "Status bar override skipped"
+          xcrun simctl ui "$UDID" appearance light || echo "Appearance override skipped"
           xcrun simctl install "$UDID" "$APP"
       - name: Enregistrer le démarrage réel
         run: |
           cat > "$RUNNER_TEMP/gnz-record.py" <<'PY'
-          import os, signal, subprocess, sys, time
+          import os, shutil, signal, subprocess, sys, time
           from pathlib import Path
           ev = Path(os.environ["RUNNER_TEMP"]) / "gnz-evidence"
           name, *command = sys.argv[1:]
@@ -109,10 +109,17 @@ jobs:
                       except subprocess.TimeoutExpired:
                           rec.kill()
                           rec.wait()
-              subprocess.run(["ffmpeg","-v","error","-y","-i",str(raw),"-map","0:v:0","-c","copy","-movflags","+faststart",str(output)], check=True)
-              raw.unlink()
-              subprocess.run(["ffprobe","-v","error","-select_streams","v:0","-show_entries",
-                  "stream=codec_name,width,height:format=duration,size","-of","json",str(output)],stdout=log,check=True)
+              if raw.stat().st_size < 4096:
+                  raise SystemExit("simctl did not produce a usable recording")
+              if shutil.which("ffmpeg"):
+                  subprocess.run(["ffmpeg","-v","error","-y","-i",str(raw),"-map","0:v:0","-c","copy","-movflags","+faststart",str(output)], check=True, stdout=log, stderr=log)
+                  raw.unlink()
+              else:
+                  raw.rename(output)
+              print(f"Recorded bytes: {output.stat().st_size}", file=log)
+              if shutil.which("ffprobe"):
+                  subprocess.run(["ffprobe","-v","error","-select_streams","v:0","-show_entries",
+                      "stream=codec_name,width,height:format=duration,size","-of","json",str(output)],stdout=log,stderr=log,check=True)
               sys.exit(result.returncode)
           PY
           python3 "$RUNNER_TEMP/gnz-record.py" GaspardNZ-demarrage-iphone-17-pro \
