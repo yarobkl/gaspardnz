@@ -1,3 +1,4 @@
+import { requestOriginLabel } from "../shared/request-origin.js";
 /**
  * Vercel Function: Send Partner Contact Email
  * Sends the internal notification + client acknowledgement.
@@ -145,14 +146,14 @@ export async function updateEmailLog(db, id, patch) {
 
 const formatInternalEmailBody = (data, isComingSoon) => {
   const header = isComingSoon ? "NOUVELLE DEMANDE PALAIS GROUPE (À finaliser avec le groupe)" : "NOUVELLE DEMANDE DE CONTACT";
-  return `${header}\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nINFORMATIONS CLIENT\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\nNom: ${sanitizeText(data.clientName, 140)}\nEmail: ${sanitizeText(data.clientEmail, 320)}\nTéléphone: ${sanitizeText(data.clientPhone, 80)}\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nDÉTAILS DE L'ÉVÉNEMENT\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\nType d'événement: ${sanitizeText(data.eventType, 140)}\nDate prévue: ${sanitizeText(data.eventDate, 80)}\nPartenaire concerné: ${sanitizeText(data.partnerName || data.partnerId || "Gaspard NZ", 160)}\n\nMessage du client:\n${sanitizeText(data.message, 2000)}\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n${isComingSoon ? "ACTION REQUISE" : "SUIVI"}\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n${isComingSoon ? "Gaspard doit contacter Palais Groupe directement et finaliser la mise en relation.\nPalais Groupe ne reçoit pas cet email automatique." : "Contacter directement le client pour suite."}\n\nTimestamp: ${new Date(data.timestamp || Date.now()).toLocaleString("fr-FR")}\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`;
+  return `${header}\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nINFORMATIONS CLIENT\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\nNom: ${sanitizeText(data.clientName, 140)}\nOrigine : ${requestOriginLabel(data.submissionOrigin) || "Non précisée"}\nEmail: ${sanitizeText(data.clientEmail, 320)}\nTéléphone: ${sanitizeText(data.clientPhone, 80)}\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nDÉTAILS DE L'ÉVÉNEMENT\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\nType d'événement: ${sanitizeText(data.eventType, 140)}\nDate prévue: ${sanitizeText(data.eventDate, 80)}\nPartenaire concerné: ${sanitizeText(data.partnerName || data.partnerId || "Gaspard NZ", 160)}\n\nMessage du client:\n${sanitizeText(data.message, 2000)}\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n${isComingSoon ? "ACTION REQUISE" : "SUIVI"}\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n${isComingSoon ? "Gaspard doit contacter Palais Groupe directement et finaliser la mise en relation.\nPalais Groupe ne reçoit pas cet email automatique." : "Contacter directement le client pour suite."}\n\nTimestamp: ${new Date(data.timestamp || Date.now()).toLocaleString("fr-FR")}\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`;
 };
 
 const formatClientEmailBody = (data) => `Bonjour ${sanitizeText(data.clientName, 80)},\n\nMerci pour votre demande via Gaspard NZ.\n\nVotre demande a bien été transmise à Gaspard. Il reviendra vers vous rapidement pour qualifier votre besoin et organiser la suite.\n\nRécapitulatif :\n- Partenaire / service : ${sanitizeText(data.partnerName || data.partnerId || "Gaspard NZ", 160)}\n- Type d'événement : ${sanitizeText(data.eventType || "Non précisé", 140)}\n- Date prévue : ${sanitizeText(data.eventDate || "Non précisée", 80)}\n\nSi vous souhaitez ajouter une précision, vous pouvez répondre directement à cet email.\n\nGaspard NZ\nStyliste, habilleur & maître de cérémonie\nhttps://gaspardnz.style`;
 
 // Candidature d'un professionnel (wedding planner, traiteur…) qui veut
 // travailler avec Gaspard : ce n'est pas un client, l'email est différent.
-const formatApplicationInternalBody = (data) => `NOUVELLE CANDIDATURE PARTENAIRE\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nLE PROFESSIONNEL\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\nMétier: ${sanitizeText(data.trade, 120)}\nEntreprise: ${sanitizeText(data.company || "Non précisée", 160)}\nVille: ${sanitizeText(data.city || "Non précisée", 120)}\nNom: ${sanitizeText(data.clientName, 140)}\nEmail: ${sanitizeText(data.clientEmail, 320)}\nTéléphone: ${sanitizeText(data.clientPhone || "Non précisé", 80)}\nInstagram / site: ${sanitizeText(data.portfolio || "Non précisé", 300)}\n\nMessage:\n${sanitizeText(data.message || "Aucun message", 2000)}\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nSUIVI\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\nRépondre directement à cet email pour contacter le professionnel.\nLa candidature est aussi enregistrée dans l'admin (CRM).\n\nTimestamp: ${new Date(data.timestamp || Date.now()).toLocaleString("fr-FR")}`;
+const formatApplicationInternalBody = (data) => `NOUVELLE CANDIDATURE PARTENAIRE\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nLE PROFESSIONNEL\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\nMétier: ${sanitizeText(data.trade, 120)}\nEntreprise: ${sanitizeText(data.company || "Non précisée", 160)}\nVille: ${sanitizeText(data.city || "Non précisée", 120)}\nNom: ${sanitizeText(data.clientName, 140)}\nOrigine : ${requestOriginLabel(data.submissionOrigin) || "Non précisée"}\nEmail: ${sanitizeText(data.clientEmail, 320)}\nTéléphone: ${sanitizeText(data.clientPhone || "Non précisé", 80)}\nInstagram / site: ${sanitizeText(data.portfolio || "Non précisé", 300)}\n\nMessage:\n${sanitizeText(data.message || "Aucun message", 2000)}\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\nSUIVI\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\nRépondre directement à cet email pour contacter le professionnel.\nLa candidature est aussi enregistrée dans l'admin (CRM).\n\nTimestamp: ${new Date(data.timestamp || Date.now()).toLocaleString("fr-FR")}`;
 
 const formatApplicationAckBody = (data) => `Bonjour ${sanitizeText(data.clientName, 80)},\n\nMerci pour votre intérêt pour le réseau de partenaires Gaspard NZ.\n\nVotre candidature en tant que ${sanitizeText(data.trade, 120)} a bien été reçue. Gaspard l'étudiera personnellement et reviendra vers vous pour échanger sur une collaboration.\n\nSi vous souhaitez ajouter des éléments (portfolio, références, tarifs), vous pouvez répondre directement à cet email.\n\nGaspard NZ\nStyliste, habilleur & maître de cérémonie\nhttps://gaspardnz.style`;
 
@@ -165,7 +166,7 @@ export default async function handler(req, res) {
   try { requestBytes = Buffer.byteLength(JSON.stringify(body), "utf8"); } catch { return res.status(400).json({ error: "Invalid request" }); }
   if (requestBytes > MAX_REQUEST_BYTES) return res.status(413).json({ error: "Requête trop volumineuse" });
 
-  const { to, cc, subject, partnerId, partnerName, clientName, clientEmail, clientPhone, eventType, eventDate, message, timestamp, isComingSoon, website, formStartedAt, kind, company, trade, portfolio, city } = body;
+  const { to, cc, subject, partnerId, partnerName, clientName, clientEmail, clientPhone, eventType, eventDate, message, timestamp, isComingSoon, website, formStartedAt, kind, company, trade, portfolio, city, submissionOrigin } = body;
   const isApplication = kind === "partner_application";
   const recipients = resolveRecipients({ to, cc });
   if (!recipients.ok) return res.status(400).json({ error: recipients.error });
@@ -192,7 +193,7 @@ export default async function handler(req, res) {
     }
   }
 
-  const applicationData = { clientName, clientEmail, clientPhone, company, trade, city, portfolio, message, timestamp };
+  const applicationData = { clientName, clientEmail, clientPhone, company, trade, city, portfolio, message, timestamp, submissionOrigin };
   const safeSubject = isApplication
     ? sanitizeText(`Candidature partenaire : ${sanitizeText(trade, 120)}${sanitizeText(company, 160) ? `, ${sanitizeText(company, 160)}` : ""}`, 160)
     : sanitizeText(subject || "Nouvelle demande de contact", 160);
@@ -218,7 +219,7 @@ export default async function handler(req, res) {
     const transporter = createTransporter();
     const emailBody = isApplication
       ? formatApplicationInternalBody(applicationData)
-      : formatInternalEmailBody({ partnerId, partnerName, clientName, clientEmail, clientPhone, eventType, eventDate, message, timestamp }, isComingSoon);
+      : formatInternalEmailBody({ partnerId, partnerName, clientName, clientEmail, clientPhone, eventType, eventDate, message, timestamp, submissionOrigin }, isComingSoon);
     const info = await transporter.sendMail({
       from: process.env.EMAIL_FROM,
       to: recipients.to.join(", "),

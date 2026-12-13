@@ -1,3 +1,4 @@
+import { requestOriginLabel } from "../shared/request-origin.js";
 import { createHash } from "node:crypto";
 import { adminDb, consumePersistentRateLimit, createTransporter, escapeHtml, isAllowedOrigin, resolveRecipients, sanitizeText, updateEmailLog, validateEnv } from "./send-email.js";
 
@@ -19,7 +20,7 @@ export function formatContactNotification(lead) {
   const details = sanitizeText(lead.metadata?.project_details || "", 300);
   const date = new Date(lead.created_at).toLocaleString("fr-FR", { timeZone: "Europe/Paris" });
   const whatsapp = `https://wa.me/${phone.replace(/\D/g, "")}`;
-  const text = `NOUVELLE DEMANDE CLIENT — GASPARDNZ\n\nPrénom : ${name}\nTéléphone : ${phone}\nPays : ${sanitizeText(lead.metadata?.country_code, 10)} (${sanitizeText(lead.metadata?.calling_code, 10)})\nProjet : ${project}${details ? `\nPrécisions : ${details}` : ""}\nReçue le : ${date} (heure de Paris)\nSource : site GaspardNZ — Parler à Gaspard\n\nMessage préparé par le client :\n${sanitizeText(lead.message, 2000)}\n\nContacter le prospect sur WhatsApp : ${whatsapp}\nRetrouver la demande dans le CRM : https://gaspardnz.style/admin\n\nLes coordonnées ont été validées sur le site. L’envoi du message WhatsApp par le client n’est pas confirmé.`;
+  const text = `NOUVELLE DEMANDE CLIENT — GASPARDNZ\n\nPrénom : ${name}\nTéléphone : ${phone}\nPays : ${sanitizeText(lead.metadata?.country_code, 10)} (${sanitizeText(lead.metadata?.calling_code, 10)})\nProjet : ${project}${details ? `\nPrécisions : ${details}` : ""}\nReçue le : ${date} (heure de Paris)\nSource : ${requestOriginLabel(lead.metadata?.submission_origin) || "Non précisée"} · Parler à Gaspard\n\nMessage préparé par le client :\n${sanitizeText(lead.message, 2000)}\n\nContacter le prospect sur WhatsApp : ${whatsapp}\nRetrouver la demande dans le CRM : https://gaspardnz.style/admin\n\nLes coordonnées ont été validées sur le site. L’envoi du message WhatsApp par le client n’est pas confirmé.`;
   return {
     subject: sanitizeText(`Nouvelle demande — ${name} — ${project}`, 180),
     text,

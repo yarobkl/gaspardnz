@@ -1,3 +1,4 @@
+import { currentSubmissionOrigin } from "./submissionOrigin.js";
 import { sendPublicEvent } from "./supabaseClient.js";
 import { getTrackingContext } from "./siteTracking.js";
 import { getCountryCallingCode, isSupportedCountry, parsePhoneNumberFromString } from "libphonenumber-js/min";
@@ -63,6 +64,7 @@ export async function submitWhatsappContact({ firstName, phone, country = "FR", 
       channel: "whatsapp",
       message: whatsappMessage,
       metadata: {
+        submission_origin: currentSubmissionOrigin(),
         entry_point: "parler_a_gaspard",
         country_code: country,
         calling_code: `+${getCountryCallingCode(country)}`,

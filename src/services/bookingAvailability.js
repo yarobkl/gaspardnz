@@ -1,5 +1,7 @@
 import { Capacitor, CapacitorHttp } from "@capacitor/core";
 
+import { currentSubmissionOrigin } from "./submissionOrigin.js";
+
 const BOOKING_API_PATH = "/api/booking";
 const GNZ_ORIGIN = "https://gaspardnz.style";
 
@@ -32,5 +34,5 @@ export async function listBookingAvailability() {
 }
 
 export async function requestBooking(values) {
-  return callBookingAPI("request", values, "Impossible d’envoyer la demande");
+  return callBookingAPI("request", { ...values, submission_origin: currentSubmissionOrigin() }, "Impossible d’envoyer la demande");
 }

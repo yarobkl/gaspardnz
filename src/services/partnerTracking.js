@@ -1,3 +1,4 @@
+import { currentSubmissionOrigin } from "./submissionOrigin.js";
 import { trackEvent } from "./adminAnalytics.js";
 import { sendPublicEventWithRetry } from "./supabaseClient.js";
 import { getTrackingContext } from "./siteTracking.js";
@@ -19,6 +20,7 @@ export const trackPartnerContact = async (partnerId, clientData) => {
       phone: clientData.phone,
       message: [clientData.eventType, clientData.eventDate, clientData.message].filter(Boolean).join(" · "),
       metadata: {
+        submission_origin: currentSubmissionOrigin(),
         event_type: clientData.eventType || null,
         event_date: clientData.eventDate || null,
         commission_percentage: 5,
@@ -56,6 +58,7 @@ export const sendPartnerContactEmail = async (partnerId, partnerEmail, clientDat
       clientName: cleanLine(clientData.name),
       clientEmail: cleanLine(clientData.email),
       clientPhone: cleanLine(clientData.phone),
+      submissionOrigin: currentSubmissionOrigin(),
       eventType: cleanLine(clientData.eventType),
       eventDate: cleanLine(clientData.eventDate),
       message: String(clientData.message || "").slice(0, 2000).trim(),

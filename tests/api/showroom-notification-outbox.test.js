@@ -8,6 +8,19 @@ const makeJob = (overrides = {}) => ({ booking_id: id, attempts: 1, pending_targ
 const step = (send, job = makeJob()) => attemptShowroomNotice({ booking, job, addresses, send });
 
 describe("showroom booking notifications outbox", () => {
+  it("includes the source and explicit contact details without promising a confirmation", () => {
+    const mail = bookingNotice({ ...booking, origin: "ios", name: "Alma Démo", phone: "+33100000000", email: "alma@example.com" }, addresses);
+    expect(mail.to).toBe(addresses.to);
+    expect(mail.replyTo).toBe("alma@example.com");
+    expect(mail.text).toContain("Nom et prénom : Alma Démo");
+    expect(mail.text).toContain("Origine : App iPhone");
+    expect(mail.text).toContain("E-mail : alma@example.com");
+    expect(mail.text).toContain("Téléphone : +33100000000");
+    expect(mail.text).toContain("Appelez le client pour confirmer le rendez-vous.");
+    expect(bookingNotice({ ...booking, origin: "web" }, addresses).text).toContain("Origine : Site web");
+    expect(bookingNotice(booking, addresses).text).toContain("Téléphone : Non renseigné");
+    expect(bookingNotice(booking, addresses).text).toContain("Origine : Non précisée");
+  });
   it("uses the existing authenticated admin deep link only for valid pending bookings", () => {
     expect(bookingNotice(booking, addresses).text).toContain(`https://gaspardnz.style/admin/bookings?booking=${id}`);
     expect(bookingNotice({ ...booking, id: "https://example.net" }, addresses).text).not.toContain("https://");

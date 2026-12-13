@@ -7,6 +7,8 @@ import { consumePersistentRateLimit } from "./send-email.js";
 import { attemptShowroomNotice } from "./_lib/booking-notifications.js";
 import { readBookingMailStatus } from "./_lib/read-booking-mail-status.js";
 
+import { normalizeRequestOrigin } from "../shared/request-origin.js";
+
 export const config = { api: { bodyParser: false } };
 
 const SUPABASE_URL = process.env.SUPABASE_URL || "https://imvjudhhtcdmtyhfhksm.supabase.co";
@@ -69,7 +71,7 @@ async function deliverShowroomNotification(client, job, bookingDetails) {
   }) : null;
   const outcome = await attemptShowroomNotice({
     booking: { id: row.id, name: row.leads?.full_name, email: row.leads?.email, phone: row.leads?.phone,
-      date, time, status: row.status, project: bookingDetails?.project, need: bookingDetails?.need || row.notes },
+      date, time, status: row.status, origin: row.metadata?.submission_origin, project: bookingDetails?.project, need: bookingDetails?.need || row.notes },
     job, addresses: showroomRecipients(), send: transporter ? (message) => transporter.sendMail(message) : null,
   });
   return await finishShowroomNotification(client, job, outcome);
@@ -154,7 +156,19 @@ async function requestBooking(req, res, client) {
     if (!result.ok) return json(res, 503, { error: "Protection anti-abus temporairement indisponible" });
     if (!result.allowed) return json(res, 429, { error: "Trop de demandes, réessayez plus tard" });
   }
-  const { data, error } = await client.rpc("create_showroom_booking_with_notification", { p_full_name: fields.full_name, p_email: fields.email, p_phone: fields.phone || null, p_project: fields.project || null, p_need: fields.need || null, p_service_date: fields.service_date, p_slot: fields.slot });
+  const origin = normalizeRequestOrigin(body.submission_origin);
+  const args = { p_full_name: fields.full_name, p_email: fields.email, p_phone: fields.phone || null,
+    p_project: fields.project || null, p_need: fields.need || null, p_service_date: fields.service_date, p_slot: fields.slot };
+  let result = origin
+    ? await client.rpc("create_attributed_showroom_booking", { ...args, p_origin: origin })
+    : await client.rpc("create_showroom_booking_with_notification", args);
+  // PGRST202 occurs before executing SQL. Do not retry on timeouts or unknown errors:
+  // a booking might already have been saved and must not be duplicated.
+  if (origin && result.error?.code === "PGRST202") {
+    console.warn("Showroom origin migration unavailable; saving without guessed origin");
+    result = await client.rpc("create_showroom_booking_with_notification", args);
+  }
+  const { data, error } = result;
   if (error) return json(res, 503, { error: "Demandes showroom temporairement indisponibles" });
   if (!data?.ok) return json(res, 409, { error: data?.error || "Ce créneau n’est plus disponible" });
   let notificationSent = false;

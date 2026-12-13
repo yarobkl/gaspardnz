@@ -1,3 +1,5 @@
+import { requestOriginLabel } from "../../shared/request-origin.js";
+
 const safe = (value, limit = 160) => String(value ?? "").replace(/[\r\n\x00-\x1f]+/g, " ").trim().slice(0, limit);
 
 export function bookingNotice(booking, { from, to, cc }) {
@@ -11,13 +13,16 @@ export function bookingNotice(booking, { from, to, cc }) {
     ...(booking.email ? { replyTo: safe(booking.email, 320) } : {}),
     subject: `${confirmed ? "Rendez-vous showroom confirmé" : "Nouvelle demande showroom"} : ${name}`,
     text: [
-      `Client : ${name}`,
+      `Nom et prénom : ${name}`,
+      `Origine : ${requestOriginLabel(booking.origin) || "Non précisée"}`,
+      `E-mail : ${safe(booking.email, 320) || "Non renseigné"}`,
+      `Téléphone : ${safe(booking.phone, 80) || "Non renseigné"}`,
       `Date : ${safe(booking.date)}`,
       `Heure (Paris) : ${safe(booking.time)}`,
       `Statut : ${confirmed ? "confirmé" : "à confirmer"}`,
       ...(booking.project ? [`Projet : ${safe(booking.project)}`] : []),
       ...(booking.need ? [`Besoin : ${safe(booking.need, 1800)}`] : []),
-      ...(booking.phone ? [`Téléphone : ${safe(booking.phone, 80)}`] : []),
+      ...(!confirmed && booking.status === "requested" ? ["", booking.phone ? "Appelez le client pour confirmer le rendez-vous." : "Contactez le client par e-mail pour confirmer le rendez-vous."] : []),
       ...(bookingLink ? ["", `Gérer cette demande (connexion administrateur requise) : ${bookingLink}`] : []),
     ].join("\n"),
   };
