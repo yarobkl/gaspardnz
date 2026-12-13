@@ -96,7 +96,7 @@ jobs:
             if [[ -f "$helper" || -f "$delta" ]]; then
               test -f "$helper" && test -f "$delta"
               python3 "$helper"
-              rm -- "$helper" "$delta"
+              rm -f -- "$helper" "$delta"
             fi
           } > "$RUNNER_TEMP/gnz-evidence/prepare-bundle.log" 2>&1
           xcodebuild -version
