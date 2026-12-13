@@ -27,3 +27,9 @@ export function sendNativeTabState({ selected, visible, labels }) {
   });
   return true;
 }
+
+// Distinct from dock visibility: let iOS reveal only a painted home page.
+export function sendNativeLaunchReady() {
+  if (!hasNativeTabBarBridge()) return;
+  window.webkit.messageHandlers.gnzNativeTabs.postMessage({ type: "launch-ready" });
+}

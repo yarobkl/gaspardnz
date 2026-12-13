@@ -64,15 +64,21 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
     private var tabIcons: [UIImageView] = []
     private var tabLabels: [UILabel] = []
     private let floatingGlass = UIVisualEffectView()
+    private let editorialDock = UIView()
+    private var confirmedPageTab: GaspardTab = .home
+    private let routeCurtain = UIView()
+    private var pendingRouteCurtain: GaspardTab?
+    private var routeCurtainGeneration = 0
     private let selectionGlass = UIVisualEffectView()
     private var selectionCenterXConstraint: NSLayoutConstraint?
     private let selectionFeedback = UISelectionFeedbackGenerator()
-    private var isTrackingSelection = false
+    private var isDraggingSelection = false
+    private var selectionAnimationGeneration = 0
+    private var hasSelectionAnimation = false
     private var previewTab: GaspardTab?
     private var currentBackdropTab: GaspardTab?
     private var webAppReady = false
     private var launchArtworkOverlay: UIView?
-    private var launchPresentedAt: TimeInterval = 0
     private var launchDismissPending = false
     private var shortcutObserver: NSObjectProtocol?
     private var foregroundObserver: NSObjectProtocol?
@@ -109,7 +115,7 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        guard !isTrackingSelection, let tab = currentBackdropTab,
+        guard !isDraggingSelection, !hasSelectionAnimation, let tab = currentBackdropTab,
               let index = GaspardTab.allCases.firstIndex(of: tab),
               tabButtons.indices.contains(index) else { return }
         let center = tabButtons[index].center.x
@@ -159,7 +165,7 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
     // The source visual is a phone mockup: the oversized image view clips
     // precisely into its interior, without retaining the phone frame.
     private func presentLaunchArtwork() {
-        guard let image = UIImage(named: "GaspardLaunchPortrait") else { return }
+        guard let originalImage = UIImage(named: "GaspardLaunchPortrait") else { return }
         let overlay = UIView()
         overlay.translatesAutoresizingMaskIntoConstraints = false
         overlay.backgroundColor = UIColor(red: 28.0 / 255.0, green: 18.0 / 255.0, blue: 8.0 / 255.0, alpha: 1)
@@ -167,47 +173,70 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
         overlay.isUserInteractionEnabled = true
         overlay.accessibilityElementsHidden = true
 
-        let artwork = UIImageView(image: image)
-        artwork.translatesAutoresizingMaskIntoConstraints = false
-        artwork.contentMode = .scaleAspectFill
-        artwork.isAccessibilityElement = false
-        overlay.addSubview(artwork)
+        // A single, unretouched portrait for the whole launch, typography included.
+        let artwork = makeLaunchImage(originalImage, in: overlay)
         view.addSubview(overlay)
-
         NSLayoutConstraint.activate([
             overlay.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             overlay.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             overlay.topAnchor.constraint(equalTo: view.topAnchor),
             overlay.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+        NSLayoutConstraint.activate([
             artwork.centerXAnchor.constraint(equalTo: overlay.centerXAnchor),
             artwork.centerYAnchor.constraint(equalTo: overlay.centerYAnchor),
             artwork.widthAnchor.constraint(equalTo: overlay.widthAnchor, multiplier: 1.57),
-            artwork.heightAnchor.constraint(equalTo: overlay.heightAnchor, multiplier: 1.09)
+            artwork.heightAnchor.constraint(equalTo: overlay.heightAnchor, multiplier: 1.09),
         ])
+        artwork.layer.allowsEdgeAntialiasing = true
         launchArtworkOverlay = overlay
-        launchPresentedAt = Date().timeIntervalSinceReferenceDate
 
-        // Always release the overlay, including if the web bridge never responds.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in
-            self?.dismissLaunchArtworkWhenReady()
+        // A slow frame is not an error and must never expose an empty page.
+        // On genuine load failure keep the artwork and give the user a retry.
+        scheduleLaunchRecovery(for: overlay)
+    }
+
+    private func makeLaunchImage(_ image: UIImage, in overlay: UIView) -> UIImageView {
+        let artwork = UIImageView(image: image)
+        artwork.translatesAutoresizingMaskIntoConstraints = false
+        artwork.contentMode = .scaleAspectFill
+        artwork.isAccessibilityElement = false
+        overlay.addSubview(artwork)
+        return artwork
+    }
+
+    private func scheduleLaunchRecovery(for overlay: UIView) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self, weak overlay] in
+            guard let self, let overlay, self.launchArtworkOverlay === overlay,
+                  !self.launchDismissPending, self.presentedViewController == nil else { return }
+            let alert = UIAlertController(
+                title: NSLocalizedString("L’accueil ne s’est pas chargé", comment: "Launch recovery title"),
+                message: nil,
+                preferredStyle: .alert
+            )
+            alert.addAction(UIAlertAction(title: NSLocalizedString("Réessayer", comment: "Reload the home page"), style: .default) { [weak self, weak overlay] _ in
+                guard let self, let overlay, self.launchArtworkOverlay === overlay else { return }
+                self.webView?.reload()
+                self.scheduleLaunchRecovery(for: overlay)
+            })
+            self.present(alert, animated: true)
         }
     }
 
     private func dismissLaunchArtworkWhenReady() {
-        guard launchArtworkOverlay != nil, !launchDismissPending else { return }
+        guard let overlay = launchArtworkOverlay, !launchDismissPending else { return }
         launchDismissPending = true
-        let minimumDuration: TimeInterval = 1.15
-        let remaining = max(0, minimumDuration - (Date().timeIntervalSinceReferenceDate - launchPresentedAt))
-        DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [weak self] in
-            guard let self = self, let overlay = self.launchArtworkOverlay else { return }
-            let duration: TimeInterval = UIAccessibility.isReduceMotionEnabled ? 0 : 0.42
-            UIView.animate(withDuration: duration, delay: 0, options: .curveEaseInOut, animations: {
-                overlay.alpha = 0
-            }, completion: { _ in
-                overlay.removeFromSuperview()
-                self.launchArtworkOverlay = nil
-            })
+        let cleanup = {
+            overlay.removeFromSuperview()
+            self.launchArtworkOverlay = nil
         }
+        guard !UIAccessibility.isReduceMotionEnabled else { cleanup(); return }
+        // Turn the original portrait like a page; Home is already behind it.
+        view.layoutIfNeeded()
+        UIView.transition(with: view, duration: 1.10,
+                          options: [.transitionCurlUp, .curveEaseInOut], animations: {
+            overlay.isHidden = true
+        }, completion: { _ in cleanup() })
     }
 
     private func configureTabBar() {
@@ -277,6 +306,29 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
         selectionGlass.clipsToBounds = true
         selectionGlass.translatesAutoresizingMaskIntoConstraints = false
         tabBar.translatesAutoresizingMaskIntoConstraints = false
+        // The editorial pages scroll behind the fixed controls, but must never
+        // be readable through the glass, around its corners, or in the safe area.
+        // Set this full-width dock behind, not inside, the floating capsule.
+        editorialDock.backgroundColor = UIColor(red: 247.0 / 255.0, green: 241.0 / 255.0, blue: 233.0 / 255.0, alpha: 1)
+        editorialDock.isOpaque = true
+        editorialDock.isHidden = true
+        editorialDock.isUserInteractionEnabled = false
+        editorialDock.accessibilityElementsHidden = true
+        editorialDock.translatesAutoresizingMaskIntoConstraints = false
+        let dockDivider = UIView()
+        dockDivider.backgroundColor = UIColor(red: 109.0 / 255.0, green: 81.0 / 255.0, blue: 56.0 / 255.0, alpha: 0.11)
+        dockDivider.isUserInteractionEnabled = false
+        dockDivider.translatesAutoresizingMaskIntoConstraints = false
+        editorialDock.addSubview(dockDivider)
+
+        // Transition the page only. The header, keyboard, launch artwork and
+        // native controls are not captured or animated as part of this layer.
+        routeCurtain.alpha = 0
+        routeCurtain.isUserInteractionEnabled = false
+        routeCurtain.accessibilityElementsHidden = true
+        routeCurtain.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(routeCurtain)
+        view.addSubview(editorialDock)
         view.addSubview(floatingGlass)
         floatingGlass.contentView.addSubview(selectionGlass)
         floatingGlass.contentView.addSubview(tabBar)
@@ -289,6 +341,18 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
         let initialSelection = selectionGlass.centerXAnchor.constraint(equalTo: tabBar.leadingAnchor)
         selectionCenterXConstraint = initialSelection
         NSLayoutConstraint.activate([
+            routeCurtain.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            routeCurtain.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            routeCurtain.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 73),
+            routeCurtain.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            editorialDock.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            editorialDock.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            editorialDock.topAnchor.constraint(equalTo: floatingGlass.topAnchor),
+            editorialDock.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            dockDivider.topAnchor.constraint(equalTo: editorialDock.topAnchor),
+            dockDivider.leadingAnchor.constraint(equalTo: editorialDock.leadingAnchor),
+            dockDivider.trailingAnchor.constraint(equalTo: editorialDock.trailingAnchor),
+            dockDivider.heightAnchor.constraint(equalToConstant: 0.5),
             floatingGlass.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
             floatingGlass.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
             floatingGlass.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8),
@@ -310,8 +374,8 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
         currentBackdropTab = tab
         let overPortrait = tab == .home
 
-        // Clear Liquid Glass exposes the photograph; regular glass keeps
-        // controls legible over text and light editorial content.
+        // Keep the original clear glass on the portrait. On every editorial
+        // page the glass instead samples the solid ivory dock, never the list.
         if #available(iOS 26.0, *) {
             let backdrop = UIGlassEffect(style: overPortrait ? .clear : .regular)
             backdrop.isInteractive = false
@@ -353,14 +417,18 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
         let target = tabButtons[index].center.x
         guard abs((selectionCenterXConstraint?.constant ?? 0) - target) > 0.5 else { return }
         if animated && !UIAccessibility.isReduceMotionEnabled {
-            isTrackingSelection = true
+            selectionAnimationGeneration += 1
+            let generation = selectionAnimationGeneration
+            hasSelectionAnimation = true
             selectionCenterXConstraint?.constant = target
             UIView.animate(withDuration: 0.32, delay: 0, usingSpringWithDamping: 0.86, initialSpringVelocity: 0.15, options: [.beginFromCurrentState, .allowUserInteraction]) {
                 self.floatingGlass.contentView.layoutIfNeeded()
             } completion: { _ in
-                self.isTrackingSelection = false
+                if self.selectionAnimationGeneration == generation { self.hasSelectionAnimation = false }
             }
         } else {
+            selectionAnimationGeneration += 1
+            hasSelectionAnimation = false
             selectionCenterXConstraint?.constant = target
             floatingGlass.contentView.layoutIfNeeded()
         }
@@ -384,7 +452,9 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
         switch gesture.state {
         case .began, .changed:
             if gesture.state == .began {
-                isTrackingSelection = true
+                selectionAnimationGeneration += 1
+                hasSelectionAnimation = false
+                isDraggingSelection = true
                 selectionFeedback.prepare()
             }
             let x = max(first.center.x, min(last.center.x, gesture.location(in: tabBar).x))
@@ -400,11 +470,11 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
         case .ended:
             let hovered = tab(at: gesture.location(in: tabBar).x)
             previewTab = nil
-            isTrackingSelection = false
+            isDraggingSelection = false
             commitSelection(hovered, haptic: false)
         case .cancelled, .failed:
             previewTab = nil
-            isTrackingSelection = false
+            isDraggingSelection = false
             if let selected = currentBackdropTab {
                 updateTabAppearance(for: selected)
                 moveSelection(to: selected, animated: true)
@@ -425,9 +495,52 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
         } else {
             updateBackdrop(for: selected, animated: true)
         }
+        transitionPage(to: selected)
+    }
+
+    private func sendPageRoute(_ tab: GaspardTab) {
         // The route is an enum value, never arbitrary content from a webpage.
-        let js = "window.dispatchEvent(new CustomEvent('gnz:native-tab', { detail: { tab: '\(selected.rawValue)' } }))"
+        let js = "window.dispatchEvent(new CustomEvent('gnz:native-tab', { detail: { tab: '\(tab.rawValue)' } }))"
         webView?.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    private func transitionPage(to tab: GaspardTab) {
+        routeCurtainGeneration += 1
+        let generation = routeCurtainGeneration
+        pendingRouteCurtain = nil
+        if UIAccessibility.isReduceMotionEnabled || tab == confirmedPageTab {
+            routeCurtain.layer.removeAllAnimations()
+            routeCurtain.alpha = 0
+            sendPageRoute(tab)
+            return
+        }
+
+        pendingRouteCurtain = tab
+        if routeCurtain.alpha < 0.01 {
+            routeCurtain.backgroundColor = confirmedPageTab == .home
+                ? UIColor(red: 31.0 / 255.0, green: 24.0 / 255.0, blue: 18.0 / 255.0, alpha: 1)
+                : editorialDock.backgroundColor
+        }
+        UIView.animate(withDuration: 0.085, delay: 0, options: [.curveEaseIn, .beginFromCurrentState, .allowUserInteraction]) {
+            self.routeCurtain.alpha = 1
+        } completion: { [weak self] _ in
+            guard let self = self, self.routeCurtainGeneration == generation else { return }
+            self.sendPageRoute(tab)
+            // Do not strand the page behind the cover if the bridge is delayed.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) { [weak self] in
+                guard let self = self, self.routeCurtainGeneration == generation,
+                      self.pendingRouteCurtain != nil else { return }
+                self.revealConfirmedPage()
+            }
+        }
+    }
+
+    private func revealConfirmedPage() {
+        pendingRouteCurtain = nil
+        let duration: TimeInterval = UIAccessibility.isReduceMotionEnabled ? 0 : 0.19
+        UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]) {
+            self.routeCurtain.alpha = 0
+        }
     }
 
     @objc private func selectTab(_ button: UIButton) {
@@ -436,19 +549,43 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
     }
 
     fileprivate func handleTabMessage(_ message: WKScriptMessage) {
-        guard message.name == "gnzNativeTabs",
+        guard message.name == "gnzNativeTabs", message.frameInfo.isMainFrame,
+              message.frameInfo.securityOrigin.host.lowercased() == "localhost",
               let body = message.body as? [String: Any],
-              body["type"] as? String == "state" else { return }
+              let type = body["type"] as? String else { return }
+        if type == "launch-ready" {
+            dismissLaunchArtworkWhenReady()
+            return
+        }
+        guard type == "state" else { return }
 
         let visible = body["visible"] as? Bool ?? false
         webAppReady = visible
         tabBar.isHidden = !visible
         floatingGlass.isHidden = !visible
-        if visible { dismissLaunchArtworkWhenReady() }
 
         if let key = body["selected"] as? String,
-           let index = GaspardTab.allCases.firstIndex(where: { $0.rawValue == key }) {
-            updateBackdrop(for: GaspardTab.allCases[index])
+           let pageTab = GaspardTab(rawValue: key) {
+            confirmedPageTab = pageTab
+            updateBackdrop(for: pageTab)
+            if pendingRouteCurtain == pageTab {
+                let generation = routeCurtainGeneration
+                // Allow WebKit a repaint after the React commit before revealing.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.022) { [weak self] in
+                    guard let self = self, self.routeCurtainGeneration == generation,
+                          self.pendingRouteCurtain == pageTab else { return }
+                    self.revealConfirmedPage()
+                }
+            }
+        }
+        // Follow the page reported by the WebView, not the tab being previewed
+        // by a finger. A full-screen gallery viewer hides the dock with the bar.
+        editorialDock.isHidden = !visible || confirmedPageTab == .home
+        if !visible {
+            routeCurtainGeneration += 1
+            pendingRouteCurtain = nil
+            routeCurtain.layer.removeAllAnimations()
+            routeCurtain.alpha = 0
         }
         if let labels = body["labels"] as? [String], labels.count == GaspardTab.allCases.count {
             for (index, button) in tabButtons.enumerated() {

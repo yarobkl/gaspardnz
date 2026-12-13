@@ -1,0 +1,494 @@
+name: iOS Simulator — preuve de la transition GNZ
+
+on:
+  push:
+    branches: ["audit/gnz-ios-page-turn-proof"]
+    paths:
+      - ".github/workflows/gnz-iphone-page-turn-proof.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gnz-iphone-motion-signature-audit
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    name: GaspardNZ 1.0.20, iPhone 17 Pro
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      APP_ID: com.gaspardnz.app
+      VITE_GNZ_INTERNAL_BUILD: "false"
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Identifier le build de validation
+        run: |
+          set -eu
+          umask 077
+          mkdir -p "$RUNNER_TEMP/gnz-evidence" "$RUNNER_TEMP/gnz-private"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf 'Simulator QA commit: %s\nVersion: 1.0.20\nSimulator build: %s\n' "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" > "$RUNNER_TEMP/gnz-evidence/build.txt"
+          python3 -m pip install --quiet Pillow cryptography > "$RUNNER_TEMP/gnz-evidence/environment.log" 2>&1
+      - name: Préparer le véritable bundle
+        run: |
+          {
+            npm ci --no-audit --no-fund
+            npm run cap:sync:ios
+            python3 ios/scripts/prepare_app_icon.py
+            helper="ios/App/App/QA_prepare_launch_paper.py"
+            delta="ios/App/App/Assets.xcassets/GaspardLaunchPaper.imageset/title-delta.qa.gz"
+            if [[ -f "$helper" || -f "$delta" ]]; then
+              test -f "$helper" && test -f "$delta"
+              python3 "$helper"
+              rm -f -- "$helper" "$delta"
+            fi
+          } > "$RUNNER_TEMP/gnz-evidence/prepare-bundle.log" 2>&1
+          xcodebuild -version
+          xcrun simctl list devices available
+          mkdir -p "$RUNNER_TEMP/gnz-evidence" "$RUNNER_TEMP/gnz-private"
+      - name: Compiler l’app Release pour le simulateur (non signée)
+        run: |
+          set -o pipefail
+          xcodebuild build -project ios/App/App.xcodeproj -scheme App \
+            -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/GNZDerivedData" \
+            MARKETING_VERSION=1.0.20 CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            > "$RUNNER_TEMP/gnz-evidence/compilation.log" 2>&1
+          APP="$RUNNER_TEMP/GNZDerivedData/Build/Products/Release-iphonesimulator/App.app"
+          test -d "$APP"
+          test "$( /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")" = "$APP_ID"
+          test "$( /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Info.plist")" = "1.0.20"
+          test -f "$APP/public/index.html"
+          printf '%s\n' "APP=$APP" >> "$GITHUB_ENV"
+          printf 'Compiled bundle: %s\n' "$APP_ID" >> "$RUNNER_TEMP/gnz-evidence/build.txt"
+          xcodebuild -version >> "$RUNNER_TEMP/gnz-evidence/build.txt"
+      - name: Démarrer l’iPhone 17 Pro
+        run: |
+          INFO="$(xcrun simctl list devices available -j | python3 -c '
+          import json,re,sys
+          devices=json.load(sys.stdin)["devices"]
+          rows=[(tuple(map(int,re.findall(r"\d+",r))),r,d["udid"]) for r, ds in devices.items()
+            if "SimRuntime.iOS-" in r for d in ds if d.get("isAvailable") and d["name"]=="iPhone 17 Pro"]
+          if not rows: raise SystemExit("iPhone 17 Pro Simulator unavailable")
+          _,runtime,udid=max(rows)
+          print(udid,runtime)')"
+          read -r UDID RUNTIME <<< "$INFO"
+          printf 'UDID=%s\n' "$UDID" >> "$GITHUB_ENV"
+          printf 'Device: iPhone 17 Pro\nRuntime: %s\n' "$RUNTIME" >> "$RUNNER_TEMP/gnz-evidence/build.txt"
+          mkdir -p "$RUNNER_TEMP/gnz-evidence"
+          xcrun simctl boot "$UDID" 2>/dev/null || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState discharging --batteryLevel 100 || echo "Status bar override skipped"
+          xcrun simctl ui "$UDID" appearance light || echo "Appearance override skipped"
+          xcrun simctl install "$UDID" "$APP"
+          open -a Simulator --args -CurrentDeviceUDID "$UDID" || true
+      - name: Confirmer le lancement sur le simulateur
+        run: |
+          xcrun simctl launch "$UDID" "$APP_ID"
+          sleep 7
+          xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/gnz-evidence/accueil.png"
+      - name: Préparer et compiler les tests d’interactions
+        id: prepare_ui
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          gem list --installed xcodeproj >/dev/null || gem install --user-install xcodeproj --no-document
+          mkdir -p ios/App/GNZUITests
+          cat > ios/App/GNZUITests/GNZUITests.swift <<'SWIFT'
+          import XCTest
+          import UIKit
+
+          final class GNZUITests: XCTestCase {
+              struct Entry { let label: String; let heading: String? }
+              func storeScreen(_ name: String) {
+                  let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                  attachment.name = name
+                  attachment.lifetime = .keepAlways
+                  add(attachment)
+              }
+              func testColdLaunchAndNativeTabs() {
+                  continueAfterFailure = false
+                  let app = XCUIApplication(bundleIdentifier: "com.gaspardnz.app")
+                  app.launchArguments += ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
+                  app.launch()
+                  let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+                  let notificationDeny = springboard.buttons.matching(NSPredicate(
+                      format: "label == %@ OR label == %@ OR label == %@", "Don’t Allow", "Don't Allow", "Ne pas autoriser"
+                  )).firstMatch
+                  if notificationDeny.waitForExistence(timeout: 7) && notificationDeny.isHittable {
+                      notificationDeny.tap()
+                  }
+                  let entries: [Entry] = [
+                    .init(label: "Accueil", heading: nil),
+                    .init(label: "Services", heading: nil),
+                    .init(label: "Galerie", heading: nil),
+                    .init(label: "Actualités", heading: "Actualités"),
+                    .init(label: "Plus", heading: "L'univers GaspardNZ")
+                  ]
+                  let native = app.buttons["Accueil"].firstMatch
+                  XCTAssertTrue(native.waitForExistence(timeout: 20), "La barre native doit apparaître après le démarrage")
+                  let refuse = app.webViews.firstMatch.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "refuser")).firstMatch
+                  if refuse.waitForExistence(timeout: 6) && refuse.isHittable { refuse.tap() }
+                  sleep(1)
+                  // Record a genuine second cold launch after any permission/consent sheets.
+                  XCTContext.runActivity(named: "Second démarrage à froid sans invite") { _ in
+                      app.terminate()
+                      sleep(1)
+                      app.launch()
+                      sleep(2)
+                      let homeCTA = app.webViews.firstMatch.buttons.matching(NSPredicate(
+                          format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@",
+                          "Découvrir les services", "Explore services"
+                      )).firstMatch
+                      XCTAssertTrue(homeCTA.waitForExistence(timeout: 20), "L’accueil doit rendre son vrai contenu")
+                      XCTAssertTrue(homeCTA.isHittable, "La photo de lancement ne doit pas recouvrir l’accueil")
+                      XCTAssertTrue(app.buttons["Accueil"].firstMatch.waitForExistence(timeout: 5))
+                      storeScreen("Démarrage-à-froid-accueil")
+                  }
+                  func tab(_ label: String) -> XCUIElement {
+                      app.buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex
+                          .filter { $0.frame.midY > app.frame.height * 0.7 }
+                          .max(by: { $0.frame.midY < $1.frame.midY }) ?? app.buttons[label].firstMatch
+                  }
+                  sleep(1)
+                  storeScreen("01-Accueil-native")
+                  for item in entries.dropFirst() {
+                      let button = tab(item.label)
+                      XCTAssertTrue(button.exists && button.isHittable, "Onglet indisponible : \(item.label)")
+                      button.tap()
+                      let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: button)
+                      XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 4), .completed, "Onglet natif non sélectionné : \(item.label)")
+                      if let title = item.heading {
+                          let heading = app.webViews.firstMatch.staticTexts[title].firstMatch
+                          XCTAssertTrue(heading.waitForExistence(timeout: 8), "La page \(title) doit répondre à la barre iOS")
+                      }
+                      sleep(1)
+                      storeScreen("Onglet-\(item.label)")
+                  }
+                  let more = tab("Plus")
+                  let home = tab("Accueil")
+                  more.press(forDuration: 0.06, thenDragTo: home)
+                  let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: home)
+                  XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 4), .completed, "Le glissement doit sélectionner Accueil")
+                  sleep(2)
+                  storeScreen("Retour-Accueil-par-glissement")
+              }
+              // A real-device-pixel assertion rather than an accessibility substitute:
+              // the dock is deliberately decorative and must paint the areas outside the glass.
+              func rgba(at x: CGFloat, _ y: CGFloat, in screenshot: XCUIScreenshot) -> [Int] {
+                  guard let image = screenshot.image.cgImage,
+                        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else {
+                      XCTFail("No valid screenshot sampling surface"); return []
+                  }
+                  let left = min(image.width - 1, max(0, Int(CGFloat(image.width) * x)))
+                  let top = min(image.height - 1, max(0, Int(CGFloat(image.height) * y)))
+                  guard let crop = image.cropping(to: CGRect(x: CGFloat(left), y: CGFloat(top), width: 1, height: 1)) else {
+                      XCTFail("Cannot sample screenshot"); return []
+                  }
+                  var pixel = [UInt8](repeating: 0, count: 4)
+                  let didRead = pixel.withUnsafeMutableBytes { buffer -> Bool in
+                      guard let context = CGContext(data: buffer.baseAddress, width: 1, height: 1,
+                          bitsPerComponent: 8, bytesPerRow: 4, space: colorSpace,
+                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
+                      else { return false }
+                      context.draw(crop, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                      return true
+                  }
+                  XCTAssertTrue(didRead)
+                  return pixel.prefix(3).map { Int($0) }
+              }
+
+              func testOpaqueDockAcrossScroll() {
+                  continueAfterFailure = false
+                  let app = XCUIApplication(bundleIdentifier: "com.gaspardnz.app")
+                  app.launchArguments += ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
+                  app.launch()
+                  let deny = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons.matching(NSPredicate(
+                      format: "label == %@ OR label == %@ OR label == %@", "Don't Allow", "Don’t Allow", "Ne pas autoriser"
+                  )).firstMatch
+                  if deny.waitForExistence(timeout: 7) && deny.isHittable { deny.tap() }
+                  let screen = XCUIScreen.main
+                  let web = app.webViews.firstMatch
+                  let refuse = web.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "refuser")).firstMatch
+                  if refuse.waitForExistence(timeout: 6) && refuse.isHittable { refuse.tap() }
+                  func tab(_ label: String) -> XCUIElement {
+                      app.buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex
+                          .filter { $0.frame.midY > app.frame.height * 0.73 }
+                          .max(by: { $0.frame.midY < $1.frame.midY }) ?? app.buttons[label].firstMatch
+                  }
+                  func viewportSwipe(_ up: Bool) {
+                      let start = web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.69 : 0.28))
+                      let end = web.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.29 : 0.70))
+                      start.press(forDuration: 0.07, thenDragTo: end)
+                  }
+                  func dock(_ name: String, _ element: XCUIElement, fixedAt rect: CGRect) {
+                      XCTAssertTrue(element.exists && element.isHittable, "Dock button unavailable: \(name)")
+                      XCTAssertEqual(element.frame.midX, rect.midX, accuracy: 1.5, "Dock moved horizontally: \(name)")
+                      XCTAssertEqual(element.frame.midY, rect.midY, accuracy: 1.5, "Dock moved vertically: \(name)")
+                      let snapshot = screen.screenshot()
+                      let att = XCTAttachment(screenshot: snapshot)
+                      att.name = name
+                      att.lifetime = .keepAlways
+                      add(att)
+                      let y = rect.midY / app.frame.height
+                      let samples: [(CGFloat,CGFloat)] = [(0.007,y),(0.993,y),(0.065,0.982),(0.935,0.982)]
+                      for (x,y) in samples {
+                          let values = rgba(at: x, y, in: snapshot)
+                          let expected = [247,241,233]
+                          print("GNZ_DOCK_PIXELS \(name) \(x),\(y)=\(values)")
+                          XCTAssertEqual(values.count, 3)
+                          for (value,tone) in zip(values,expected) {
+                              XCTAssertLessThanOrEqual(abs(value - tone), 12,
+                                  "Dock is not opaque cream outside the glass: \(name), \(x), \(y), RGB \(values)")
+                          }
+                      }
+                  }
+                  func visibleWebElement(_ predicate: NSPredicate) -> XCUIElement? {
+                      web.descendants(matching: .any).matching(predicate).allElementsBoundByIndex
+                          .first { $0.exists && $0.isHittable && $0.frame.midY > 60 && $0.frame.midY < app.frame.height * 0.87 }
+                  }
+                  func scrollUntilVisible(_ predicate: NSPredicate) -> XCUIElement? {
+                      for _ in 0..<8 {
+                          if let element = visibleWebElement(predicate) { return element }
+                          viewportSwipe(true)
+                          sleep(1)
+                      }
+                      return visibleWebElement(predicate)
+                  }
+                  for label in ["Plus", "Actualités", "Galerie"] {
+                      let button = tab(label)
+                      XCTAssertTrue(button.waitForExistence(timeout: 25) && button.isHittable)
+                      button.tap()
+                      let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: button)
+                      XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed, "Native route not active: \(label)")
+                      sleep(1)
+                      let position = button.frame
+                      dock("\(label)-avant-defilement", button, fixedAt: position)
+                      for _ in 0..<2 { viewportSwipe(true); sleep(1) }
+                      dock("\(label)-apres-defilement", button, fixedAt: position)
+                      if label == "Galerie" {
+                          // Galleries are album-backed; the public French UI labels the categories.
+                          // Revisit Galerie from a different tab to use the normal top reset.
+                          tab("Actualités").tap()
+                          sleep(1)
+                          button.tap()
+                          sleep(1)
+                          let albumLabel = NSPredicate(format: "label ==[cd] %@", "Mariage")
+                          let albums = web.descendants(matching: .any).matching(albumLabel).firstMatch
+                          XCTAssertTrue(albums.exists && albums.isHittable, "Album/category filter unreachable")
+                          albums.tap()
+                          sleep(1)
+                          dock("Galerie-filtre-album", button, fixedAt: position)
+                          let photo = web.buttons.allElementsBoundByIndex.first {
+                              $0.isHittable && !$0.label.isEmpty && $0.frame.width > 90 &&
+                              $0.frame.height > 100 && $0.frame.midY < app.frame.height * 0.84
+                          }
+                          if let photo {
+                              photo.tap()
+                              let close = web.buttons["Fermer la photo"].firstMatch
+                              XCTAssertTrue(close.waitForExistence(timeout: 8), "Photo viewer didn't open")
+                              XCTAssertFalse(button.isHittable, "Dock must hide inside the fullscreen photo viewer")
+                              storeScreen("Galerie-visionneuse-plein-ecran")
+                              close.tap()
+                              XCTAssertTrue(button.waitForExistence(timeout: 8))
+                              sleep(1)
+                              dock("Galerie-retour-visionneuse", button, fixedAt: position)
+                          } else {
+                              print("GNZ_DOCK_VIEWER: no published photo available for the selected category")
+                          }
+                      } else if label == "Plus" {
+                          let language = NSPredicate(format: "label == %@ OR label CONTAINS[c] %@", "Langue", "Français")
+                          var reachable = visibleWebElement(language)
+                          if reachable == nil {
+                              // The initial two swipes can already pass the language field on compact layouts.
+                              for _ in 0..<3 {
+                                  viewportSwipe(false); sleep(1)
+                                  reachable = visibleWebElement(language)
+                                  if reachable != nil { break }
+                              }
+                          }
+                          if reachable == nil { reachable = scrollUntilVisible(language) }
+                          XCTAssertNotNil(reachable, "Language footer control is still occluded or unreachable")
+                          dock("Plus-langue-accessible", button, fixedAt: position)
+                          let footer = NSPredicate(format: "label CONTAINS[c] %@", "Mentions légales")
+                          XCTAssertNotNil(scrollUntilVisible(footer), "Legal footer link is unreachable")
+                          dock("Plus-pied-de-page-accessible", button, fixedAt: position)
+                      }
+                  }
+                  tab("Accueil").tap()
+                  let home = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: tab("Accueil"))
+                  XCTAssertEqual(XCTWaiter.wait(for: [home], timeout: 5), .completed)
+                  sleep(1)
+                  storeScreen("Accueil-portrait-sans-dock-beige")
+              }
+
+          }
+          SWIFT
+          ruby -r xcodeproj -r rexml/document <<'RUBY'
+          project = Xcodeproj::Project.open('ios/App/App.xcodeproj')
+          app = project.targets.find { |t| t.name == 'App' } or raise 'App target missing'
+          tests = project.new_target(:ui_test_bundle, 'GNZUITests', :ios, '15.0')
+          tests.add_dependency(app)
+          group = project.main_group.new_group('GNZUITests', 'GNZUITests')
+          tests.source_build_phase.add_file_reference(group.new_file('GNZUITests.swift'))
+          tests.build_configurations.each do |config|
+            config.build_settings['GENERATE_INFOPLIST_FILE'] = 'YES'
+            config.build_settings['PRODUCT_NAME'] = 'GNZUITests'
+            config.build_settings['SWIFT_VERSION'] = '5.0'
+            config.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.gaspardnz.app.GNZUITests'
+            config.build_settings['TEST_TARGET_NAME'] = 'App'
+          end
+          project.save
+          scheme = Xcodeproj::XCScheme.new
+          scheme.configure_with_targets(app, tests)
+          scheme.test_action.build_configuration = 'Release'
+          scheme.save_as(project.path, 'GNZSimulatorQA', true)
+          scheme_path = project.path.join('xcshareddata/xcschemes/GNZSimulatorQA.xcscheme')
+          document = REXML::Document.new(scheme_path.read)
+          action = document.elements['Scheme/TestAction'] or raise 'Missing TestAction'
+          action.add_attribute('preferredScreenCaptureFormat', 'screenRecording')
+          action.add_attribute('systemAttachmentLifetime', 'keepAlways')
+          scheme_path.open('w') { |out| document.write(out, 2) }
+          RUBY
+          xcodebuild build-for-testing -project ios/App/App.xcodeproj -scheme GNZSimulatorQA \
+            -configuration Release -sdk iphonesimulator \
+            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/GNZDerivedData" \
+            MARKETING_VERSION=1.0.20 CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            > "$RUNNER_TEMP/gnz-evidence/ui-test-compilation.log" 2>&1
+      - name: Filmer la signature et vérifier le dock fixe opaque
+        id: ui
+        if: steps.prepare_ui.outcome == 'success'
+        continue-on-error: true
+        run: |
+          # Apple XCTest owns the recording on its actual runner instead of a separate simctl client.
+          QA_RUN="$(python3 - "$RUNNER_TEMP/GNZDerivedData/Build/Products" 2> "$RUNNER_TEMP/gnz-evidence/qa-recorder.log" <<'PY'
+          import plistlib, sys
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          inputs = list(root.glob("GNZSimulatorQA*.xctestrun"))
+          if len(inputs) != 1:
+              inputs = [p for p in root.glob("*.xctestrun") if b"GNZUITests" in p.read_bytes()]
+          if len(inputs) != 1:
+              raise SystemExit("Expected one generated XCTest run")
+          manifest = inputs[0]
+          with manifest.open("rb") as f:
+              settings = plistlib.load(f)
+          target = []
+          for cfg in settings.get("TestConfigurations", []):
+              for options in cfg.get("TestTargets", []):
+                  if "GNZUITests" in options.get("TestBundlePath", ""):
+                      target.append(options)
+          if not target:
+              target = [options for options in settings.values() if isinstance(options, dict) and "GNZUITests" in options.get("TestBundlePath", "")]
+          if not target:
+              raise SystemExit("GNZ XCTest target not found in run description")
+          for options in target:
+              options["PreferredScreenCaptureFormat"] = "screenRecording"
+              options["SystemAttachmentLifetime"] = "keepAlways"
+              options["UserAttachmentLifetime"] = "keepAlways"
+          with manifest.open("wb") as w:
+              plistlib.dump(settings, w)
+          print(str(manifest))
+          PY
+          )"
+          xcodebuild test-without-building -xctestrun "$QA_RUN" \
+            -destination "id=$UDID" -parallel-testing-enabled NO -only-testing:GNZUITests \
+            -resultBundlePath "$RUNNER_TEMP/gnz-evidence/GNZUITests.xcresult" \
+            > "$RUNNER_TEMP/gnz-evidence/ui-test.log" 2>&1
+      - name: Récupérer les captures XCTest
+        if: always()
+        run: |
+          RESULT="$RUNNER_TEMP/gnz-evidence/GNZUITests.xcresult"
+          if [[ -d "$RESULT" ]]; then
+            xcrun xcresulttool export attachments --path "$RESULT" --output-path "$RUNNER_TEMP/gnz-evidence/xctest-attachments" \
+              > "$RUNNER_TEMP/gnz-evidence/ui-attachment-export.log" 2>&1 || true
+          fi
+      - name: Chiffrer avant toute publication d’artefact
+        if: always()
+        run: |
+          set -eu
+          umask 077
+          mkdir -p "$RUNNER_TEMP/gnz-encrypted"
+          ATTACHMENTS="$RUNNER_TEMP/gnz-evidence/xctest-attachments"
+          if [[ -d "$ATTACHMENTS" ]]; then
+            python3 - "$ATTACHMENTS" "$RUNNER_TEMP/gnz-private/GaspardNZ-recording.zip" <<'VIDEO'
+          import json, sys, zipfile
+          from pathlib import Path
+          root, output = map(Path, sys.argv[1:])
+          records = json.loads((root / "manifest.json").read_text())
+          videos = []
+          for test in records:
+              name = test.get("testIdentifier", "")
+              if "testColdLaunchAndNativeTabs" not in name:
+                  continue
+              for att in test.get("attachments", []):
+                  f = root / Path(att["exportedFileName"]).name
+                  if f.is_file() and f.suffix.lower() in {".mp4", ".mov"}:
+                      videos.append((name, f))
+          if videos:
+              with zipfile.ZipFile(output, "w", zipfile.ZIP_STORED) as out:
+                  for _, f in videos:
+                      out.write(f, "xctest-attachments/" + f.name)
+                  out.writestr("xctest-attachments/manifest.json", json.dumps([
+                      {"testIdentifier": name, "attachments": [{"exportedFileName": f.name}]}
+                      for name, f in videos
+                  ]))
+          VIDEO
+          fi
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          from cryptography.hazmat.primitives import hashes, serialization
+          from cryptography.hazmat.primitives.asymmetric import padding
+          from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+          public = serialization.load_pem_public_key(b"""-----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAlSmsWyB8u5tBlSaoPZ0Y
+          vAVuyX6IWFH6fKQtdvGO8bhG6fckV0cnhhB8mlbS+UB3XqjJa69kufc+kOUF98XY
+          LNdh38h+tbpPc4ag2GN+s4uNg2l/CghRxFb/t/B49x7bt7mAOzCR1mCch7+HaDzh
+          t43CpVwCzgutSBq+5KS7pBHNuXYrwyfjJBNtqU7hItu3PQZG/4tIudqIiYlFadoK
+          kBx/G6Fy7JIINzw9Jwj3Gzm1bgTS6di/RZC+dB98G094101UrmJ1t5J+/qhmHvmQ
+          /qgJ5/nPQFdWtjLXOZkTKcF8oiGrmcuu8rogrceaDNA65gSQ/MhB21twvhSdAOLs
+          WOvm6Mh+2uRFjgoLshHWJSE/7JO94MPnS9n3B4Bs418Gkh3R0D8JA9goo6K5HNsN
+          sV2ziwbtOX7IrmUSqFxb5emAxQqpx22z9yWBkWrqdhl2sTuiSWF1AFAx8Yl/ZF6R
+          LhgdduL4wFBxifrgVFcyg0Fwygf2dpiTKa3SOhDqJXtdAgMBAAE=
+          -----END PUBLIC KEY-----""")
+          root = Path(os.environ["RUNNER_TEMP"])
+          for archive in (root / "gnz-private").glob("*.zip"):
+              key = AESGCM.generate_key(bit_length=256)
+              nonce = os.urandom(12)
+              wrapped = public.encrypt(key, padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None))
+              contents = b"GNZQA1\0" + len(wrapped).to_bytes(2, "big") + wrapped + nonce
+              sealed = contents + AESGCM(key).encrypt(nonce, archive.read_bytes(), contents)
+              (root / "gnz-encrypted" / (archive.name + ".enc")).write_bytes(sealed)
+          PY
+      - name: Conserver la capture XCTest chiffrée séparément
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GNZ-motion-capture-XCTest-chiffree
+          path: ${{ runner.temp }}/gnz-encrypted/GaspardNZ-recording.zip.enc
+          if-no-files-found: warn
+          retention-days: 1
+      - name: Statut des vérifications
+        if: always()
+        run: |
+          printf '%s\n' 'Test de simulateur non signé, aucun envoi Apple ni publication du fichier d’installation. La présence d’une vidéo ne valide pas son rendu : contrôler chaque image d’ouverture avant TestFlight.' >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' 'Compilation des tests UI : ${{ steps.prepare_ui.outcome }}' 'Exécution des tests UI : ${{ steps.ui.outcome }}' >> "$GITHUB_STEP_SUMMARY"
+          test '${{ steps.ui.outcome }}' = success
+          test -s "$RUNNER_TEMP/gnz-encrypted/GaspardNZ-recording.zip.enc"

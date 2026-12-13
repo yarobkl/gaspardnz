@@ -11,7 +11,7 @@ import { downloadFile } from "../utils/downloadFile.js";
 import { getWhatsappUrl } from "../utils/whatsappUtil.js";
 import { nativeFeedback } from "../utils/nativeHaptics.js";
 import { openCookieSettings } from "../services/consent.js";
-import { hasNativeTabBarBridge, NATIVE_SHORTCUT_ROUTE_EVENT, NATIVE_SHORTCUT_ROUTES, NATIVE_TAB_EVENT, NATIVE_TABS, sendNativeTabState } from "../services/nativeTabs.js";
+import { hasNativeTabBarBridge, NATIVE_SHORTCUT_ROUTE_EVENT, NATIVE_SHORTCUT_ROUTES, NATIVE_TAB_EVENT, NATIVE_TABS, sendNativeLaunchReady, sendNativeTabState } from "../services/nativeTabs.js";
 import NativeTabBar from "./NativeTabBar.jsx";
 import NativeCalBooking from "./NativeCalBooking.jsx";
 import "./nativeExperience.css";
@@ -276,6 +276,36 @@ export default function NativeExperience(){
  useEffect(() => {
    if (systemTabBar) sendNativeTabState({ selected: topTabForPage(page), visible: !galleryViewerOpen, labels: ui.tabs });
  }, [page, systemTabBar, lang, galleryViewerOpen]);
+ useEffect(() => {
+   if (!systemTabBar || page !== "home") return undefined;
+   const photo = document.querySelector(".gnz-native-hero > img");
+   if (!photo) return undefined;
+   let cancelled = false;
+   let frame = 0;
+   let queued = false;
+   const report = () => {
+     if (queued || cancelled) return;
+     queued = true;
+     frame = requestAnimationFrame(() => {
+       frame = requestAnimationFrame(() => {
+         if (!cancelled) sendNativeLaunchReady();
+       });
+     });
+   };
+   // This is a local asset; a terminal image error must not strand the app.
+   if (typeof photo.decode === "function") photo.decode().then(report, report);
+   else if (photo.complete) report();
+   else {
+     photo.addEventListener("load", report, { once: true });
+     photo.addEventListener("error", report, { once: true });
+   }
+   return () => {
+     cancelled = true;
+     cancelAnimationFrame(frame);
+     photo.removeEventListener("load", report);
+     photo.removeEventListener("error", report);
+   };
+ }, [page, systemTabBar]);
  const handleAction=(event)=>{
   const action=event.target.closest("button,a");
   if(action && !action.disabled) nativeFeedback(action.dataset.haptic||"tap");
