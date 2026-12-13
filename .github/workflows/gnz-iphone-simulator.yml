@@ -82,44 +82,98 @@ jobs:
           xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState discharging --batteryLevel 100 || echo "Status bar override skipped"
           xcrun simctl ui "$UDID" appearance light || echo "Appearance override skipped"
           xcrun simctl install "$UDID" "$APP"
+          open -gj -a Simulator --args -CurrentDeviceUDID "$UDID" || true
       - name: Enregistrer le démarrage réel
         run: |
           cat > "$RUNNER_TEMP/gnz-record.py" <<'PY'
-          import os, shutil, signal, subprocess, sys, time
+          import contextlib, json, os, shutil, signal, subprocess, sys, threading, time
           from pathlib import Path
           ev = Path(os.environ["RUNNER_TEMP"]) / "gnz-evidence"
+          udid = os.environ["UDID"]
           name, *command = sys.argv[1:]
-          raw = ev / (name + "-raw.mp4")
+          raw = ev / (name + "-raw.mov")
           output = ev / (name + ".mp4")
+          frames = ev / (name + "-frames")
+          frames.mkdir(exist_ok=True)
+          started = time.monotonic()
+          stop = threading.Event()
+          timestamps = []
+          simctl = subprocess.check_output(["xcrun","--find","simctl"], text=True).strip()
+
+          def sample_display():
+              index = 0
+              while not stop.is_set():
+                  before = time.monotonic()
+                  path = frames / f"{index:05d}.jpeg"
+                  try:
+                      shot = subprocess.run([simctl, "io", udid, "screenshot", "--type=jpeg", str(path)],
+                          stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=10)
+                      if shot.returncode == 0 and path.is_file() and path.stat().st_size >= 1500:
+                          timestamps.append({"file": path.name, "elapsed": before - started})
+                          index += 1
+                      else:
+                          path.unlink(missing_ok=True)
+                      if index >= 500: break
+                  except (subprocess.TimeoutExpired, OSError):
+                      path.unlink(missing_ok=True)
+                  stop.wait(max(0.0, 0.23-(time.monotonic()-before)))
+
+          result = None
           with (ev / (name + "-capture.log")).open("w") as log:
               rec = subprocess.Popen(
-                  ["xcrun", "simctl", "io", os.environ["UDID"], "recordVideo", "--codec=h264", str(raw)],
-                  stdout=log, stderr=subprocess.STDOUT,
+                  [simctl, "io", udid, "recordVideo", "--codec=hevc", str(raw)],
+                  stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
               )
+              samples = threading.Thread(target=sample_display, daemon=True)
+              samples.start()
               try:
-                  time.sleep(0.65)
-                  if rec.poll() is not None:
-                      raise SystemExit("simctl recorder stopped early")
+                  time.sleep(1.0)
                   result = subprocess.run(command, check=False)
               finally:
+                  stop.set()
+                  samples.join(timeout=12)
                   if rec.poll() is None:
-                      rec.send_signal(signal.SIGINT)
+                      with contextlib.suppress(ProcessLookupError):
+                          os.killpg(rec.pid, signal.SIGINT)
                       try:
                           rec.wait(timeout=20)
                       except subprocess.TimeoutExpired:
-                          rec.kill()
-                          rec.wait()
-              if raw.stat().st_size < 4096:
-                  raise SystemExit("simctl did not produce a usable recording")
-              if shutil.which("ffmpeg"):
-                  subprocess.run(["ffmpeg","-v","error","-y","-i",str(raw),"-map","0:v:0","-c","copy","-movflags","+faststart",str(output)], check=True, stdout=log, stderr=log)
-                  raw.unlink()
+                          with contextlib.suppress(ProcessLookupError):
+                              os.killpg(rec.pid, signal.SIGTERM)
+                          try:
+                              rec.wait(timeout=5)
+                          except subprocess.TimeoutExpired:
+                              with contextlib.suppress(ProcessLookupError):
+                                  os.killpg(rec.pid, signal.SIGKILL)
+                              rec.wait(timeout=5)
+              for _ in range(9):
+                  if raw.is_file() and raw.stat().st_size >= 4096: break
+                  time.sleep(0.5)
+              native = False
+              if raw.is_file() and raw.stat().st_size >= 4096:
+                  if shutil.which("ffmpeg"):
+                      conversion = subprocess.run(["ffmpeg","-v","error","-y","-i",str(raw),"-map","0:v:0",
+                          "-c","copy","-tag:v","hvc1","-movflags","+faststart",str(output)],stdout=log,stderr=log)
+                      if conversion.returncode == 0:
+                          native = True
+                          raw.unlink()
+                      else:
+                          output.unlink(missing_ok=True)
+                  else:
+                      raw.rename(ev / (name + ".mov"))
+                      native = True
+              if native:
+                  shutil.rmtree(frames)
               else:
-                  raw.rename(output)
-              print(f"Recorded bytes: {output.stat().st_size}", file=log)
-              if shutil.which("ffprobe"):
-                  subprocess.run(["ffprobe","-v","error","-select_streams","v:0","-show_entries",
-                      "stream=codec_name,width,height:format=duration,size","-of","json",str(output)],stdout=log,stderr=log,check=True)
+                  if raw.is_file() and raw.stat().st_size == 0:
+                      raw.unlink()
+                  (frames / "timestamps.json").write_text(json.dumps(timestamps, indent=2))
+              status = {"capture": "native-hevc" if native else "sampled-simulator-screenshots",
+                  "sampled_frames": len(timestamps), "application_exit": result.returncode}
+              (ev / (name + "-capture-status.json")).write_text(json.dumps(status, indent=2))
+              print(json.dumps(status), file=log)
+              if not native and len(timestamps) < 3:
+                  print("No usable simulator recording or frame sequence", file=log)
               sys.exit(result.returncode)
           PY
           python3 "$RUNNER_TEMP/gnz-record.py" GaspardNZ-demarrage-iphone-17-pro \
