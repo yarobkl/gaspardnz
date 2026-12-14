@@ -18,7 +18,7 @@ concurrency:
 jobs:
   preview:
     name: GaspardNZ 1.0.20, iPhone 17 Pro
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 30
     env:
       APP_ID: com.gaspardnz.app
