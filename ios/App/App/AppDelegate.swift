@@ -63,3 +63,57 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
 }
+
+
+/// Paints native artwork before loading Capacitor or constructing its web view.
+final class GNZEarlyPortraitController: UIViewController {
+    private var home: UIViewController?
+    private var startupQueued = false
+
+    override func loadView() {
+        let surface = UIView()
+        surface.backgroundColor = UIColor(red: 28.0 / 255.0, green: 18.0 / 255.0, blue: 8.0 / 255.0, alpha: 1)
+        surface.clipsToBounds = true
+        let image = UIImageView(image: UIImage(named: "GaspardLaunchPortrait"))
+        image.contentMode = .scaleAspectFill
+        image.translatesAutoresizingMaskIntoConstraints = false
+        image.isAccessibilityElement = false
+        surface.addSubview(image)
+        NSLayoutConstraint.activate([
+            image.centerXAnchor.constraint(equalTo: surface.centerXAnchor),
+            image.centerYAnchor.constraint(equalTo: surface.centerYAnchor),
+            image.widthAnchor.constraint(equalTo: surface.widthAnchor, multiplier: 1.57),
+            image.heightAnchor.constraint(equalTo: surface.heightAnchor, multiplier: 1.09),
+        ])
+        view = surface
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !startupQueued else { return }
+        startupQueued = true
+        // Let UIKit present the portrait on the first frame; perform bridge
+        // setup on a subsequent main run-loop pass, with no cosmetic delay.
+        DispatchQueue.main.async { [weak self] in self?.mountHome() }
+    }
+
+    private func mountHome() {
+        guard home == nil else { return }
+        let controller = UIStoryboard(name: "Main", bundle: .main)
+            .instantiateViewController(withIdentifier: "GNZNativeHome")
+        addChild(controller)
+        let content = controller.view!
+        content.frame = view.bounds
+        content.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(content)
+        content.layoutIfNeeded()
+        controller.didMove(toParent: self)
+        home = controller
+        setNeedsStatusBarAppearanceUpdate()
+        setNeedsUpdateOfHomeIndicatorAutoHidden()
+    }
+
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+    override var childForStatusBarStyle: UIViewController? { home }
+    override var childForHomeIndicatorAutoHidden: UIViewController? { home }
+}

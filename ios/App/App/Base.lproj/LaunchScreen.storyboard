@@ -15,7 +15,7 @@
                         <autoresizingMask key="autoresizingMask"/>
                         <color key="backgroundColor" red="0.110" green="0.071" blue="0.031" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
                         <subviews>
-                            <imageView opaque="NO" clipsSubviews="NO" userInteractionEnabled="NO" contentMode="scaleAspectFill" image="GaspardLaunchPortrait" translatesAutoresizingMaskIntoConstraints="NO" id="launchPortrait">
+                            <imageView opaque="YES" clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFill" image="GaspardLaunchPortrait" translatesAutoresizingMaskIntoConstraints="NO" id="launchPortrait">
                                 <rect key="frame" x="-106.875" y="-30.015" width="588.75" height="727.03"/>
                             </imageView>
                         </subviews>

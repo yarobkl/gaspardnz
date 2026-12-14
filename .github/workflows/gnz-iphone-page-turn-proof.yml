@@ -73,6 +73,8 @@ jobs:
           test "$( /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")" = "$APP_ID"
           test "$( /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Info.plist")" = "1.0.20"
           test -f "$APP/public/index.html"
+          test "$( /usr/libexec/PlistBuddy -c 'Print UILaunchStoryboardName' "$APP/Info.plist")" = LaunchScreen
+          test -d "$APP/Base.lproj/LaunchScreen.storyboardc"
           printf '%s\n' "APP=$APP" >> "$GITHUB_ENV"
           printf 'Compiled bundle: %s\n' "$APP_ID" >> "$RUNNER_TEMP/gnz-evidence/build.txt"
           xcodebuild -version >> "$RUNNER_TEMP/gnz-evidence/build.txt"
@@ -496,15 +498,13 @@ jobs:
           from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
           public = serialization.load_pem_public_key(b"""-----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAlSmsWyB8u5tBlSaoPZ0Y
-          vAVuyX6IWFH6fKQtdvGO8bhG6fckV0cnhhB8mlbS+UB3XqjJa69kufc+kOUF98XY
-          LNdh38h+tbpPc4ag2GN+s4uNg2l/CghRxFb/t/B49x7bt7mAOzCR1mCch7+HaDzh
-          t43CpVwCzgutSBq+5KS7pBHNuXYrwyfjJBNtqU7hItu3PQZG/4tIudqIiYlFadoK
-          kBx/G6Fy7JIINzw9Jwj3Gzm1bgTS6di/RZC+dB98G094101UrmJ1t5J+/qhmHvmQ
-          /qgJ5/nPQFdWtjLXOZkTKcF8oiGrmcuu8rogrceaDNA65gSQ/MhB21twvhSdAOLs
-          WOvm6Mh+2uRFjgoLshHWJSE/7JO94MPnS9n3B4Bs418Gkh3R0D8JA9goo6K5HNsN
-          sV2ziwbtOX7IrmUSqFxb5emAxQqpx22z9yWBkWrqdhl2sTuiSWF1AFAx8Yl/ZF6R
-          LhgdduL4wFBxifrgVFcyg0Fwygf2dpiTKa3SOhDqJXtdAgMBAAE=
+          MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsDMIP8JbnlsSqukzICvR
+          hXymLxdd7Yb7Wx/rcOsMLRQsoBUryODgf9/anBixqOMI5dCC42cOUX7RCZDZMhAw
+          jehKT7V2cEBE7/CLfpw2JK9UOdFQ9t2us51EDsswFcyYuaG+w/dXvYEp+vXuaSyg
+          11OTR1GRbm4q22nYppR5tVw9iK1ppY0TV2WUA9cE7zqQe3ultTbVjxp9kcA0LNiS
+          AgpOQF5BabOM6BPj+21wjZtOemhvehzGZ680exdJg63OE8C7XLw2uW7ZGxCgqXJV
+          acflsbczZxrtMvgRHAmP+D+hl/z8pHMBqXGOjZEq5rDrRW/5F7pSREMvkFqSrUom
+          FQIDAQAB
           -----END PUBLIC KEY-----""")
           root = Path(os.environ["RUNNER_TEMP"])
           for archive in (root / "gnz-private").glob("*.zip"):
