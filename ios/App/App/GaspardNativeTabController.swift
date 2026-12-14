@@ -243,11 +243,13 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
             self.launchArtworkOverlay = nil
         }
         guard !UIAccessibility.isReduceMotionEnabled else { cleanup(); return }
-        // Reveal the rendered home with a short native fade: no page flip,
-        // fake loading state, intermediate color, blur, or timer.
+        // A UIKit reveal, not a fold or a second splash: the full artwork
+        // recedes while the already-rendered home stays fixed underneath.
         view.layoutIfNeeded()
-        UIView.animate(withDuration: 0.26, delay: 0,
-                       options: [.beginFromCurrentState, .curveEaseOut], animations: {
+        let revealDistance = min(max(overlay.bounds.height * 0.13, 64), 132)
+        UIView.animate(withDuration: 0.72, delay: 0,
+                       options: [.beginFromCurrentState, .curveEaseInOut], animations: {
+            overlay.transform = CGAffineTransform(translationX: 0, y: -revealDistance)
             overlay.alpha = 0
         }, completion: { _ in cleanup() })
     }

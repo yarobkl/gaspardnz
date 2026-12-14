@@ -98,8 +98,17 @@ jobs:
           open -a Simulator --args -CurrentDeviceUDID "$UDID" || true
       - name: Confirmer le lancement sur le simulateur
         run: |
+          # Cold launch without the UI-test harness; retain the full recording.
+          COLD="$RUNNER_TEMP/gnz-evidence/cold-launch-direct.mov"
+          xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$COLD" >/dev/null 2>&1 &
+          RECORDING=$!
+          trap 'kill -INT "$RECORDING" 2>/dev/null || true' EXIT
+          sleep 2
           xcrun simctl launch "$UDID" "$APP_ID"
-          sleep 7
+          sleep 8
+          kill -INT "$RECORDING" 2>/dev/null || true
+          wait "$RECORDING" || true
+          trap - EXIT
           xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/gnz-evidence/accueil.png"
       - name: Préparer et compiler les tests d’interactions
         id: prepare_ui
@@ -471,6 +480,14 @@ jobs:
                   ]))
           VIDEO
           fi
+          DIRECT="$RUNNER_TEMP/gnz-evidence/cold-launch-direct.mov"
+          if [[ -s "$DIRECT" ]]; then
+            python3 - "$DIRECT" "$RUNNER_TEMP/gnz-private/GaspardNZ-direct.zip" <<'DIRECT'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[2], "w") as archive:
+              archive.write(sys.argv[1], "cold-launch-direct.mov")
+          DIRECT
+          fi
           python3 - <<'PY'
           import os
           from pathlib import Path
@@ -503,7 +520,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: GNZ-motion-capture-XCTest-chiffree
-          path: ${{ runner.temp }}/gnz-encrypted/GaspardNZ-recording.zip.enc
+          path: ${{ runner.temp }}/gnz-encrypted/GaspardNZ-*.zip.enc
           if-no-files-found: warn
           retention-days: 1
       - name: Statut des vérifications
