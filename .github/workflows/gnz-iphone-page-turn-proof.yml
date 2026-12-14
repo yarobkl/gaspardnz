@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/gnz-iphone-page-turn-proof.yml"
       - "ios/App/App/GaspardNativeTabController.swift"
+      - "src/components/NativeExperience.jsx"
 
 permissions:
   contents: read
