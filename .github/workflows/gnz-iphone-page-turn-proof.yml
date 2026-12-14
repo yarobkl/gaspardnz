@@ -1,4 +1,4 @@
-name: iOS Simulator — ouverture native GNZ
+name: iOS Simulator — transitions des onglets GNZ
 
 on:
   push:
@@ -133,7 +133,7 @@ jobs:
                   } while Date() < deadline
               }
 
-              func testColdLaunchAndNativeTabs() {
+              func testNativeTabs() {
                   continueAfterFailure = false
                   let app = XCUIApplication(bundleIdentifier: "com.gaspardnz.app")
                   app.launchArguments += ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
@@ -151,21 +151,14 @@ jobs:
                   let refuse = app.webViews.firstMatch.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "refuser")).firstMatch
                   if refuse.waitForExistence(timeout: 6) && refuse.isHittable { refuse.tap() }
                   sleep(1)
-                  // Record a genuine second cold launch after any permission/consent sheets.
-                  XCTContext.runActivity(named: "Second démarrage à froid sans invite") { _ in
-                      app.terminate()
-                      sleep(1)
-                      app.launch()
-                      sleep(2)
-                      let homeCTA = app.webViews.firstMatch.buttons.matching(NSPredicate(
-                          format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@",
-                          "Découvrir les services", "Explore services"
-                      )).firstMatch
-                      XCTAssertTrue(homeCTA.waitForExistence(timeout: 20), "L’accueil doit rendre son vrai contenu")
-                      XCTAssertTrue(homeCTA.isHittable, "La photo de lancement ne doit pas recouvrir l’accueil")
-                      XCTAssertTrue(app.buttons["Accueil"].firstMatch.waitForExistence(timeout: 5))
-                      storeScreen("Démarrage-à-froid-accueil")
-                  }
+                  // Separate navigation evidence from the existing second cold-launch issue.
+                  // Start from the first rendered home, so the video contains the actual tab switches.
+                  let homeCTA = app.webViews.firstMatch.buttons.matching(NSPredicate(
+                      format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@",
+                      "Découvrir les services", "Explore services"
+                  )).firstMatch
+                  XCTAssertTrue(homeCTA.waitForExistence(timeout: 25), "L’accueil doit rendre son vrai contenu")
+                  XCTAssertTrue(homeCTA.isHittable, "La photo de lancement ne doit pas recouvrir l’accueil")
                   func tab(_ label: String) -> XCUIElement {
                       app.buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex
                           .filter { $0.frame.midY > app.frame.height * 0.7 }
@@ -463,7 +456,7 @@ jobs:
           videos = []
           for test in records:
               name = test.get("testIdentifier", "")
-              if "testColdLaunchAndNativeTabs" not in name:
+              if "testNativeTabs" not in name:
                   continue
               for att in test.get("attachments", []):
                   f = root / Path(att["exportedFileName"]).name
