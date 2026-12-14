@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="17132" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" launchScreen="YES" useTraitCollections="YES" useSafeAreas="YES" colorMatched="YES" initialViewController="01J-lp-oVM">
+    <device id="retina4_7" orientation="portrait" appearance="light"/>
+    <dependencies>
+        <deployment identifier="iOS"/>
+        <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="17105"/>
+        <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
+    </dependencies>
+    <scenes>
+        <scene sceneID="EHf-IW-A2E">
+            <objects>
+                <viewController id="01J-lp-oVM" sceneMemberID="viewController">
+                    <view key="view" clipsSubviews="YES" contentMode="scaleToFill" id="launchRoot">
+                        <rect key="frame" x="0.0" y="0.0" width="375" height="667"/>
+                        <autoresizingMask key="autoresizingMask"/>
+                        <color key="backgroundColor" red="0.110" green="0.071" blue="0.031" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
+                        <subviews>
+                            <imageView opaque="YES" clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFill" image="GaspardLaunchPortrait" translatesAutoresizingMaskIntoConstraints="NO" id="launchPortrait">
+                                <rect key="frame" x="-106.875" y="-30.015" width="588.75" height="727.03"/>
+                            </imageView>
+                        </subviews>
+                        <constraints>
+                            <constraint firstItem="launchPortrait" firstAttribute="centerX" secondItem="launchRoot" secondAttribute="centerX" id="launchPortraitX"/>
+                            <constraint firstItem="launchPortrait" firstAttribute="centerY" secondItem="launchRoot" secondAttribute="centerY" id="launchPortraitY"/>
+                            <constraint firstItem="launchPortrait" firstAttribute="width" secondItem="launchRoot" secondAttribute="width" multiplier="1.57" id="launchPortraitWidth"/>
+                            <constraint firstItem="launchPortrait" firstAttribute="height" secondItem="launchRoot" secondAttribute="height" multiplier="1.09" id="launchPortraitHeight"/>
+                        </constraints>
+                    </view>
+                </viewController>
+                <placeholder placeholderIdentifier="IBFirstResponder" id="iYj-Kq-Ea1" userLabel="First Responder" sceneMemberID="firstResponder"/>
+            </objects>
+            <point key="canvasLocation" x="53" y="375"/>
+        </scene>
+    </scenes>
+    <resources>
+        <image name="GaspardLaunchPortrait" width="1024" height="1536"/>
+    </resources>
+</document>
