@@ -5,6 +5,7 @@ on:
     branches: ["audit/gnz-ios-page-turn-proof"]
     paths:
       - ".github/workflows/gnz-iphone-page-turn-proof.yml"
+      - "ios/App/App/GaspardNativeTabController.swift"
 
 permissions:
   contents: read
@@ -177,8 +178,8 @@ jobs:
                   }
                   let entries: [Entry] = [
                     .init(label: "Accueil", heading: nil),
-                    .init(label: "Services", heading: nil),
-                    .init(label: "Galerie", heading: nil),
+                    .init(label: "Services", heading: "Services"),
+                    .init(label: "Galerie", heading: "Galerie"),
                     .init(label: "Actualités", heading: "Actualités"),
                     .init(label: "Plus", heading: "L'univers GaspardNZ")
                   ]
@@ -209,6 +210,7 @@ jobs:
                   }
                   sleep(1)
                   storeScreen("01-Accueil-native")
+                  let anchor = tab("Accueil").frame
                   for item in entries.dropFirst() {
                       let button = tab(item.label)
                       XCTAssertTrue(button.exists && button.isHittable, "Onglet indisponible : \(item.label)")
@@ -220,6 +222,9 @@ jobs:
                           XCTAssertTrue(heading.waitForExistence(timeout: 8), "La page \(title) doit répondre à la barre iOS")
                       }
                       sleep(1)
+                      let frame = tab("Accueil").frame
+                      XCTAssertEqual(frame.midX, anchor.midX, accuracy: 1.5)
+                      XCTAssertEqual(frame.midY, anchor.midY, accuracy: 1.5)
                       storeScreen("Onglet-\(item.label)")
                   }
                   let more = tab("Plus")

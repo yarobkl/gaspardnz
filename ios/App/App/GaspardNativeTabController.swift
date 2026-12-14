@@ -66,9 +66,10 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
     private let floatingGlass = UIVisualEffectView()
     private let editorialDock = UIView()
     private var confirmedPageTab: GaspardTab = .home
-    private let routeCurtain = UIView()
-    private var pendingRouteCurtain: GaspardTab?
-    private var routeCurtainGeneration = 0
+    private let pageSnapshot = UIImageView()
+    private var pendingPageTab: GaspardTab?
+    private var sentPageRoute = false
+    private var pageTransitionGeneration = 0
     private let selectionGlass = UIVisualEffectView()
     private var selectionCenterXConstraint: NSLayoutConstraint?
     private let selectionFeedback = UISelectionFeedbackGenerator()
@@ -338,11 +339,12 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
 
         // Transition the page only. The header, keyboard, launch artwork and
         // native controls are not captured or animated as part of this layer.
-        routeCurtain.alpha = 0
-        routeCurtain.isUserInteractionEnabled = false
-        routeCurtain.accessibilityElementsHidden = true
-        routeCurtain.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(routeCurtain)
+        pageSnapshot.alpha = 0
+        pageSnapshot.contentMode = .scaleToFill
+        pageSnapshot.isUserInteractionEnabled = false
+        pageSnapshot.accessibilityElementsHidden = true
+        pageSnapshot.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(pageSnapshot)
         view.addSubview(editorialDock)
         view.addSubview(floatingGlass)
         floatingGlass.contentView.addSubview(selectionGlass)
@@ -356,10 +358,10 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
         let initialSelection = selectionGlass.centerXAnchor.constraint(equalTo: tabBar.leadingAnchor)
         selectionCenterXConstraint = initialSelection
         NSLayoutConstraint.activate([
-            routeCurtain.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            routeCurtain.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            routeCurtain.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 73),
-            routeCurtain.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            pageSnapshot.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            pageSnapshot.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            pageSnapshot.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 73),
+            pageSnapshot.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             editorialDock.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             editorialDock.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             editorialDock.topAnchor.constraint(equalTo: floatingGlass.topAnchor),
@@ -520,41 +522,86 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
     }
 
     private func transitionPage(to tab: GaspardTab) {
-        routeCurtainGeneration += 1
-        let generation = routeCurtainGeneration
-        pendingRouteCurtain = nil
+        guard pendingPageTab != tab else { return }
+        pageTransitionGeneration += 1
+        let generation = pageTransitionGeneration
+        pendingPageTab = tab
+        sentPageRoute = false
+
+        // Rapid taps already have real content to cover. Reuse it instead
+        // of capturing a half-finished page or revealing a blank frame.
         if UIAccessibility.isReduceMotionEnabled || tab == confirmedPageTab {
-            routeCurtain.layer.removeAllAnimations()
-            routeCurtain.alpha = 0
+            clearPageSnapshot()
             sendPageRoute(tab)
             return
         }
-
-        pendingRouteCurtain = tab
-        if routeCurtain.alpha < 0.01 {
-            routeCurtain.backgroundColor = confirmedPageTab == .home
-                ? UIColor(red: 31.0 / 255.0, green: 24.0 / 255.0, blue: 18.0 / 255.0, alpha: 1)
-                : editorialDock.backgroundColor
+        if pageSnapshot.image != nil {
+            pageSnapshot.layer.removeAllAnimations()
+            pageSnapshot.alpha = 1
+            dispatchPendingPage(tab, generation: generation)
+            return
         }
-        UIView.animate(withDuration: 0.085, delay: 0, options: [.curveEaseIn, .beginFromCurrentState, .allowUserInteraction]) {
-            self.routeCurtain.alpha = 1
-        } completion: { [weak self] _ in
-            guard let self = self, self.routeCurtainGeneration == generation else { return }
-            self.sendPageRoute(tab)
-            // Do not strand the page behind the cover if the bridge is delayed.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) { [weak self] in
-                guard let self = self, self.routeCurtainGeneration == generation,
-                      self.pendingRouteCurtain != nil else { return }
-                self.revealConfirmedPage()
+        guard let webView else {
+            clearPageSnapshot()
+            return
+        }
+        view.layoutIfNeeded()
+        let rect = webView.convert(pageSnapshot.bounds, from: pageSnapshot)
+        guard !rect.isEmpty, webView.bounds.insetBy(dx: -0.5, dy: -0.5).contains(rect) else {
+            clearPageSnapshot()
+            sendPageRoute(tab)
+            return
+        }
+        let config = WKSnapshotConfiguration()
+        config.rect = rect
+        config.afterScreenUpdates = false
+        webView.takeSnapshot(with: config) { [weak self] image, _ in
+            guard let self, self.pageTransitionGeneration == generation,
+                  self.pendingPageTab == tab, !self.sentPageRoute else { return }
+            if let image, image.size.width > 0, image.size.height > 0 {
+                self.pageSnapshot.image = image
+                self.pageSnapshot.alpha = 1
             }
+            self.dispatchPendingPage(tab, generation: generation)
+        }
+        // Snapshot delays cannot trap navigation, even if WebKit is busy.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+            self?.dispatchPendingPage(tab, generation: generation)
         }
     }
 
+    private func dispatchPendingPage(_ tab: GaspardTab, generation: Int) {
+        guard pageTransitionGeneration == generation, pendingPageTab == tab, !sentPageRoute else { return }
+        sentPageRoute = true
+        sendPageRoute(tab)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) { [weak self] in
+            guard let self, self.pageTransitionGeneration == generation,
+                  self.pendingPageTab == tab else { return }
+            self.revealConfirmedPage()
+        }
+    }
+
+    private func clearPageSnapshot() {
+        pendingPageTab = nil
+        sentPageRoute = false
+        pageSnapshot.layer.removeAllAnimations()
+        pageSnapshot.alpha = 0
+        pageSnapshot.image = nil
+    }
+
     private func revealConfirmedPage() {
-        pendingRouteCurtain = nil
-        let duration: TimeInterval = UIAccessibility.isReduceMotionEnabled ? 0 : 0.19
-        UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]) {
-            self.routeCurtain.alpha = 0
+        pendingPageTab = nil
+        sentPageRoute = false
+        guard pageSnapshot.image != nil, !UIAccessibility.isReduceMotionEnabled else {
+            clearPageSnapshot()
+            return
+        }
+        let generation = pageTransitionGeneration
+        UIView.animate(withDuration: 0.24, delay: 0, options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]) {
+            self.pageSnapshot.alpha = 0
+        } completion: { [weak self] _ in
+            guard let self, self.pageTransitionGeneration == generation else { return }
+            self.clearPageSnapshot()
         }
     }
 
@@ -582,13 +629,13 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
         if let key = body["selected"] as? String,
            let pageTab = GaspardTab(rawValue: key) {
             confirmedPageTab = pageTab
-            updateBackdrop(for: pageTab)
-            if pendingRouteCurtain == pageTab {
-                let generation = routeCurtainGeneration
+            if pendingPageTab == nil || pendingPageTab == pageTab { updateBackdrop(for: pageTab) }
+            if pendingPageTab == pageTab, sentPageRoute {
+                let generation = pageTransitionGeneration
                 // Allow WebKit a repaint after the React commit before revealing.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.022) { [weak self] in
-                    guard let self = self, self.routeCurtainGeneration == generation,
-                          self.pendingRouteCurtain == pageTab else { return }
+                    guard let self = self, self.pageTransitionGeneration == generation,
+                          self.pendingPageTab == pageTab else { return }
                     self.revealConfirmedPage()
                 }
             }
@@ -597,10 +644,8 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
         // by a finger. A full-screen gallery viewer hides the dock with the bar.
         editorialDock.isHidden = !visible || confirmedPageTab == .home
         if !visible {
-            routeCurtainGeneration += 1
-            pendingRouteCurtain = nil
-            routeCurtain.layer.removeAllAnimations()
-            routeCurtain.alpha = 0
+            pageTransitionGeneration += 1
+            clearPageSnapshot()
         }
         if let labels = body["labels"] as? [String], labels.count == GaspardTab.allCases.count {
             for (index, button) in tabButtons.enumerated() {
