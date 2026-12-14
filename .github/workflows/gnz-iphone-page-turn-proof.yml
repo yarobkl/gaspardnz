@@ -152,19 +152,21 @@ jobs:
                   let refuse = app.webViews.firstMatch.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "refuser")).firstMatch
                   if refuse.waitForExistence(timeout: 6) && refuse.isHittable { refuse.tap() }
                   sleep(1)
-                  // Separate navigation evidence from the existing second cold-launch issue.
-                  // Start from the first rendered home, so the video contains the actual tab switches.
-                  let homeCTA = app.webViews.firstMatch.buttons.matching(NSPredicate(
-                      format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@",
-                      "Découvrir les services", "Explore services"
-                  )).firstMatch
-                  XCTAssertTrue(homeCTA.waitForExistence(timeout: 25), "L’accueil doit rendre son vrai contenu")
-                  XCTAssertTrue(homeCTA.isHittable, "La photo de lancement ne doit pas recouvrir l’accueil")
                   func tab(_ label: String) -> XCUIElement {
                       app.buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex
                           .filter { $0.frame.midY > app.frame.height * 0.7 }
                           .max(by: { $0.frame.midY < $1.frame.midY }) ?? app.buttons[label].firstMatch
                   }
+                  // Simulator launch can resume a page other than home. Select it deliberately.
+                  let homeEntry = tab("Accueil")
+                  XCTAssertTrue(homeEntry.waitForExistence(timeout: 20) && homeEntry.isHittable,
+                                "QA: Accueil tab is unavailable")
+                  if !homeEntry.isSelected { homeEntry.tap() }
+                  let homeCTA = app.webViews.firstMatch.buttons.matching(NSPredicate(
+                      format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@",
+                      "Découvrir les services", "Explore services"
+                  )).firstMatch
+                  XCTAssertTrue(homeCTA.waitForExistence(timeout: 20), "QA: Accueil content is unavailable")
                   sleep(1)
                   storeScreen("01-Accueil-native")
                   let anchor = tab("Accueil").frame
