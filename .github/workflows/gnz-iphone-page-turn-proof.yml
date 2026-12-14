@@ -137,8 +137,14 @@ jobs:
               func testNativeTabs() {
                   continueAfterFailure = false
                   let app = XCUIApplication(bundleIdentifier: "com.gaspardnz.app")
-                  app.launchArguments += ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
-                  app.launch()
+                  XCUIDevice.shared.press(.home)
+                  let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+                  let icon = springboard.icons["GNZ PARIS"].firstMatch
+                  XCTAssertTrue(icon.waitForExistence(timeout: 10) && icon.isHittable,
+                                "QA: l’icône de lancement doit être visible sur SpringBoard")
+                  // Launch just like the user. XCUIApplication.launch() waits for app
+                  // quiescence and is not the reference for first-display latency.
+                  icon.tap()
                   dismissNotificationsIfPresent(in: app)
                   let entries: [Entry] = [
                     .init(label: "Accueil", heading: nil),

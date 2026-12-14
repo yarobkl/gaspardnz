@@ -69,6 +69,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 final class GNZEarlyPortraitController: UIViewController {
     private var home: UIViewController?
     private var startupQueued = false
+    private var firstFrameLink: CADisplayLink?
+    private var portraitFrameCount = 0
 
     override func loadView() {
         let surface = UIView()
@@ -92,9 +94,20 @@ final class GNZEarlyPortraitController: UIViewController {
         super.viewDidAppear(animated)
         guard !startupQueued else { return }
         startupQueued = true
-        // Let UIKit present the portrait on the first frame; perform bridge
-        // setup on a subsequent main run-loop pass, with no cosmetic delay.
-        DispatchQueue.main.async { [weak self] in self?.mountHome() }
+        // A main-queue hop alone can still run before Core Animation commits.
+        // Leave the native portrait visible across the first display interval
+        // before any synchronous WebKit/Capacitor initialization.
+        let link = CADisplayLink(target: self, selector: #selector(portraitFrameDidTick(_:)))
+        firstFrameLink = link
+        link.add(to: .main, forMode: .common)
+    }
+
+    @objc private func portraitFrameDidTick(_ link: CADisplayLink) {
+        portraitFrameCount += 1
+        guard portraitFrameCount >= 2 else { return }
+        link.invalidate()
+        firstFrameLink = nil
+        mountHome()
     }
 
     private func mountHome() {
