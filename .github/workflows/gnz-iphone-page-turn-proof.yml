@@ -99,52 +99,6 @@ jobs:
           xcrun simctl ui "$UDID" appearance light || echo "Appearance override skipped"
           xcrun simctl install "$UDID" "$APP"
           open -a Simulator --args -CurrentDeviceUDID "$UDID" || true
-      - name: Mesurer le démarrage sans XCTest
-        continue-on-error: true
-        timeout-minutes: 2
-        run: |
-          python3 - <<'PY'
-          import json, os, subprocess, time, zipfile
-          from pathlib import Path
-          root = Path(os.environ["RUNNER_TEMP"])
-          out = root / "gnz-evidence" / "direct-frames"
-          out.mkdir()
-          cmd = ["xcrun", "simctl"]
-          device, app = os.environ["UDID"], os.environ["APP_ID"]
-          null = subprocess.DEVNULL
-          start = time.monotonic()
-          launch = subprocess.Popen(cmd + ["launch", device, app], stdout=null, stderr=null)
-          frames = []
-          try:
-              for idx in range(90):
-                  began = time.monotonic()
-                  if began - start > 10:
-                      break
-                  name = f"frame-{idx:03}.jpg"
-                  dest = out / name
-                  try:
-                      snap = subprocess.run(cmd + ["io", device, "screenshot", "--type=jpeg", str(dest)],
-                                            stdout=null, stderr=null, timeout=1.5)
-                  except subprocess.TimeoutExpired:
-                      continue
-                  if snap.returncode == 0 and dest.stat().st_size:
-                      frames.append({"name": name, "from": round(began-start, 3),
-                                     "to": round(time.monotonic()-start, 3)})
-              (out / "timing.json").write_text(json.dumps({"frames":frames,"launchStatus":launch.poll()}))
-              print(f"Direct-launch screenshots: {len(frames)}")
-              with zipfile.ZipFile(root / "gnz-private" / "GaspardNZ-direct.zip", "w") as archive:
-                  archive.write(out / "timing.json", "timing.json")
-                  for frame in frames:
-                      archive.write(out / frame["name"], frame["name"])
-          finally:
-              if launch.poll() is None:
-                  launch.kill()
-              launch.wait(timeout=2)
-              try:
-                  subprocess.run(cmd+["terminate",device,app], stdout=null, stderr=null, timeout=3)
-              except subprocess.TimeoutExpired:
-                  pass
-          PY
       - name: Préparer et compiler les tests d’interactions
         id: prepare_ui
         continue-on-error: true
@@ -164,18 +118,27 @@ jobs:
                   attachment.lifetime = .keepAlways
                   add(attachment)
               }
+              // The permission prompt belongs to iOS, not the application UI.
+              // Do not pre-launch the app outside XCTest on this simulator.
+              func dismissNotificationsIfPresent(in app: XCUIApplication) {
+                  let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+                  let denyLabel = NSPredicate(format: "label IN %@", ["Don’t Allow", "Don't Allow", "Ne pas autoriser"])
+                  let deadline = Date().addingTimeInterval(10)
+                  repeat {
+                      for surface in [springboard, app] {
+                          let deny = surface.alerts.buttons.matching(denyLabel).firstMatch
+                          if deny.exists && deny.isHittable { deny.tap(); return }
+                      }
+                      Thread.sleep(forTimeInterval: 0.25)
+                  } while Date() < deadline
+              }
+
               func testColdLaunchAndNativeTabs() {
                   continueAfterFailure = false
                   let app = XCUIApplication(bundleIdentifier: "com.gaspardnz.app")
                   app.launchArguments += ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
                   app.launch()
-                  let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-                  let notificationDeny = springboard.buttons.matching(NSPredicate(
-                      format: "label == %@ OR label == %@ OR label == %@", "Don’t Allow", "Don't Allow", "Ne pas autoriser"
-                  )).firstMatch
-                  if notificationDeny.waitForExistence(timeout: 7) && notificationDeny.isHittable {
-                      notificationDeny.tap()
-                  }
+                  dismissNotificationsIfPresent(in: app)
                   let entries: [Entry] = [
                     .init(label: "Accueil", heading: nil),
                     .init(label: "Services", heading: "Services"),
@@ -265,10 +228,7 @@ jobs:
                   let app = XCUIApplication(bundleIdentifier: "com.gaspardnz.app")
                   app.launchArguments += ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR"]
                   app.launch()
-                  let deny = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons.matching(NSPredicate(
-                      format: "label == %@ OR label == %@ OR label == %@", "Don't Allow", "Don’t Allow", "Ne pas autoriser"
-                  )).firstMatch
-                  if deny.waitForExistence(timeout: 7) && deny.isHittable { deny.tap() }
+                  dismissNotificationsIfPresent(in: app)
                   let screen = XCUIScreen.main
                   let web = app.webViews.firstMatch
                   let refuse = web.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "refuser")).firstMatch
