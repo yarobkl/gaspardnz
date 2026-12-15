@@ -51,17 +51,18 @@ const mailbox = /^[^\s<>,@]+@[^\s<>,@]+\.[^\s<>,@]+$/;
 const smtpCode = (error) => Number(error?.responseCode || 0);
 const preData = (error) => /^(CONN|EHLO|HELO|AUTH(?: .*)?|MAIL FROM|RCPT TO|STARTTLS)$/i.test(String(error?.command || ""));
 
-export async function attemptShowroomNotice({ booking, job, addresses, send, confirmationLink, brand = (m) => m }) {
-  const { cc, ...base } = bookingNotice(booking, addresses);
+export async function attemptShowroomNotice({ booking, job, addresses, send, confirmationLink, brand }) {
+  const legacy = bookingNotice(booking, addresses);
+  const { cc, ...base } = legacy;
   if (!confirmationLink || emailKey(addresses.to) === emailKey(addresses.cc)) {
-    return attemptTeamNotice({ notice: brand(base), job, addresses, send, messageId: `<showroom-${job.booking_id}@gaspardnz.style>` });
+    return attemptTeamNotice({ notice: brand ? brand(base) : legacy, job, addresses, send, messageId: `<showroom-${job.booking_id}@gaspardnz.style>` });
   }
   // The protected action and the hidden monitoring copy use separate MIME messages.
   const outcomes = await Promise.all(job.pending_targets.map((role) => {
     const notice = role === "primary"
       ? { ...base, showroomAction: confirmationLink, text: base.text + "\n\nConfirmer le rendez-vous : " + confirmationLink + "\nLien personnel. Une validation est requise sur la page." }
       : base;
-    return attemptTeamNotice({ notice: brand(notice), job: { ...job, pending_targets: [role], failed_targets: [] }, addresses, send,
+    return attemptTeamNotice({ notice: brand ? brand(notice) : notice, job: { ...job, pending_targets: [role], failed_targets: [] }, addresses, send,
       messageId: `<showroom-${job.booking_id}-${role}@gaspardnz.style>` });
   }));
   const pending_targets = outcomes.flatMap((x) => x.pending_targets);

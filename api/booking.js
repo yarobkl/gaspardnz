@@ -242,15 +242,15 @@ async function confirmBooking(req, res, client) {
 }
 
 export default async function handler(req, res) {
+  const queryRoute = clean(req.query?.route, 30);
+  if (queryRoute === "showroom-confirm-link" && req.method === "GET") return showConfirmationPage(res);
   if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return json(res, 503, { error: "Service indisponible" });
   const client = db();
   try {
-    const queryRoute = clean(req.query?.route, 30);
     if (queryRoute === "calcom-webhook") return await calcomWebhook(req, res);
     if (queryRoute === "mail-status") return await readBookingMailStatus(req, res, client, getAdmin);
     if (queryRoute === "contact-mail-status") return await readClientRequestMailStatus(req,res,client,getAdmin);
     if (queryRoute === "notifications-cron") return await runShowroomNotificationCron(req, res, client);
-    if (queryRoute === "showroom-confirm-link" && req.method === "GET") return showConfirmationPage(res);
     if (req.method === "POST" && !req.body) {
       try {
         const raw = await getRawBody(req, { limit: "256kb" });
