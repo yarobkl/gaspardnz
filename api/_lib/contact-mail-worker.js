@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { processCustomerContactReceipts } from "./customer-contact-receipt.js";
+import { brandContactNotice, processCustomerContactReceipts } from "./customer-contact-receipt.js";
 import { attemptTeamNotice } from "./booking-notifications.js";
 import { recordOriginLabel } from "../../shared/request-origin.js";
 
@@ -48,7 +48,7 @@ export async function processContactOutbox(req, res, client, { addresses, send, 
       .select("id,request_type,full_name,email,phone,message,source,metadata,created_at").eq("id",job.lead_id).maybeSingle();
     const outcome = readError ? {state:"retry",last_error:"Lecture de la demande indisponible."}
       : lead && lead.metadata?.internal_test !== true
-        ? await attemptTeamNotice({ notice:crmContactNotice(lead,addresses),job,addresses,send,messageId:`<contact-${job.lead_id}@gaspardnz.style>` })
+        ? await attemptTeamNotice({ notice:brandContactNotice(crmContactNotice(lead,addresses)),job,addresses,send,messageId:`<contact-${job.lead_id}@gaspardnz.style>` })
         : {state:"skipped"};
     if (outcome.state === "retry" && job.attempts >= 3) {
       outcome.state = "failed";
