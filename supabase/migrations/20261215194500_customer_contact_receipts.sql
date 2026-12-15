@@ -3,6 +3,7 @@
 create table public.customer_contact_receipt_outbox (
   lead_id uuid primary key references public.leads(id) on delete cascade,
   recipient text,
+  first_name text check (char_length(first_name) <= 80),
   state text not null default 'queued' check (state in ('queued','sending','retry','accepted','failed','uncertain','skipped')),
   attempts integer not null default 0,
   next_attempt_at timestamptz not null default now(),
@@ -23,8 +24,11 @@ returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   if not exists (select 1 from vault.decrypted_secrets where name='gnz_customer_contact_receipts_enabled'
     and decrypted_secret='true') then return new; end if;
-  insert into public.customer_contact_receipt_outbox(lead_id,recipient)
-  select l.id, btrim(l.email) from public.leads l where l.id=new.lead_id
+  -- Both eligible direct forms persist the explicit given-name field as full_name.
+  insert into public.customer_contact_receipt_outbox(lead_id,recipient,first_name)
+  select l.id, btrim(l.email),
+    case when char_length(btrim(l.full_name)) <= 80 then nullif(btrim(l.full_name),'') end
+  from public.leads l where l.id=new.lead_id
     and coalesce(l.metadata->>'internal_test','') <> 'true'
     -- Partner contacts retain their own acknowledgement flow.
     and l.request_type='whatsapp_contact'
@@ -42,7 +46,7 @@ create function public.claim_customer_contact_receipts(p_lead_id uuid default nu
 returns setof public.customer_contact_receipt_outbox language sql security invoker set search_path = '' as $$
   with expired as (
     update public.customer_contact_receipt_outbox
-    set state='uncertain', recipient=null, claim_token=null, lease_until=null, updated_at=now()
+    set state='uncertain', recipient=null, first_name=null, claim_token=null, lease_until=null, updated_at=now()
     where (p_lead_id is null or lead_id=p_lead_id)
       and (
         (state in ('queued','retry') and created_at <= now()-interval '2 hours')
