@@ -26,8 +26,9 @@ begin
   insert into public.customer_contact_receipt_outbox(lead_id,recipient)
   select l.id, btrim(l.email) from public.leads l where l.id=new.lead_id
     and coalesce(l.metadata->>'internal_test','') <> 'true'
-    and (l.request_type='partner_contact' or
-      (l.request_type='whatsapp_contact' and coalesce(l.metadata->>'entry_point','') in ('parler_a_gaspard','parler_a_gaspard_ios')))
+    -- Partner contacts retain their own acknowledgement flow.
+    and l.request_type='whatsapp_contact'
+    and coalesce(l.metadata->>'entry_point','') in ('parler_a_gaspard','parler_a_gaspard_ios')
     and length(btrim(l.email)) <= 254
     and btrim(l.email) ~ '^[^[:space:]<>,@]+@[^[:space:]<>,@]+\.[^[:space:]<>,@]+$'
   on conflict do nothing;
