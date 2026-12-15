@@ -7,6 +7,8 @@ import { consumePersistentRateLimit, createTransporter, validateEnv } from "./se
 import { attemptShowroomNotice } from "./_lib/booking-notifications.js";
 import { contactMailTransport } from "./_lib/contact-mail-transport.js";
 import { processContactOutbox } from "./_lib/contact-mail-worker.js";
+import { brandContactNotice } from "./_lib/customer-contact-receipt.js";
+import { confirmFromLink, makeShowroomLink, readShowroomToken, showConfirmationPage } from "./_lib/showroom-confirmation-link.js";
 import { readBookingMailStatus, readClientRequestMailStatus } from "./_lib/read-booking-mail-status.js";
 
 import { normalizeRequestOrigin } from "../shared/request-origin.js";
@@ -18,6 +20,8 @@ const clean = (value, max = 2000) => String(value ?? "").replace(/[\u0000-\u001f
 const json = (res, status, payload) => res.status(status).setHeader("Cache-Control", "no-store").json(payload);
 const db = () => createClient(SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 const validEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || "").trim());
+const linkSigningKey = () => process.env.GNZ_SHOWROOM_CONFIRM_LINK_ENABLED === "true"
+  ? process.env.GNZ_CLIENT_REQUEST_MAIL_TOKEN : null;
 
 const showroomRecipients = () => ({
   from: process.env.EMAIL_FROM,
@@ -71,10 +75,14 @@ async function deliverShowroomNotification(client, job, bookingDetails) {
     auth: { user: process.env.EMAIL_FROM, pass: process.env.EMAIL_PASSWORD },
     connectionTimeout: 5000, greetingTimeout: 5000, socketTimeout: 8000,
   }) : null;
+  const addresses = showroomRecipients();
+  const transport = contactMailTransport(addresses.from, transporter ? () => transporter : null);
   const outcome = await attemptShowroomNotice({
     booking: { id: row.id, name: row.leads?.full_name, email: row.leads?.email, phone: row.leads?.phone,
       date, time, status: row.status, origin: row.metadata?.submission_origin, project: bookingDetails?.project, need: bookingDetails?.need || row.notes },
-    job, addresses: showroomRecipients(), send: transporter ? (message) => transporter.sendMail(message) : null,
+    job, addresses: { ...addresses, from: transport.from }, send: transport.send,
+    confirmationLink: process.env.GNZ_CONTACT_RESEND_SMTP_KEY ? makeShowroomLink(row, linkSigningKey()) : null,
+    brand: process.env.GNZ_CONTACT_RESEND_SMTP_KEY ? brandContactNotice : undefined,
   });
   return await finishShowroomNotification(client, job, outcome);
 }
@@ -183,6 +191,29 @@ async function requestBooking(req, res, client) {
   return json(res, 200, { ok: true, booking_id: data.booking_id, notification_sent: notificationSent, message: "Votre demande a bien été enregistrée. Elle sera confirmée manuellement." });
 }
 
+async function notifyLinkConfirmation(row, client) {
+  const start = new Date(row.starts_at);
+  const date = start.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris" });
+  const time = start.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
+  const address = clean(process.env.SHOWROOM_ADDRESS || "L’adresse du showroom vous sera communiquée directement par GaspardNZ.", 500);
+  const transport = contactMailTransport(undefined, null);
+  const recipient = row.leads.email.trim().toLowerCase();
+  const subject = "Votre rendez-vous GaspardNZ est confirmé";
+  const text = `Bonjour ${clean(row.leads.full_name, 160)},\n\nVotre rendez-vous au showroom GaspardNZ est confirmé.\n\nDate : ${date}\nHeure (Paris) : ${time}\nLieu : ${address}`;
+  let accepted = false, provider_message_id = null;
+  try {
+    const result = await transport.send?.(brandContactNotice({ from: transport.from, to: recipient, subject, text }));
+    accepted = (result?.accepted || []).some((email) => String(email).toLowerCase() === recipient);
+    provider_message_id = result?.messageId || null;
+  } catch { /* Do not retry an uncertain SMTP transaction from a repeated click. */ }
+  await client.from("email_messages").insert({
+    provider: "smtp", recipient, subject, template_key: "showroom_booking_confirmed_link",
+    booking_id: row.id, status: accepted ? "sent" : "failed", provider_message_id,
+    ...(accepted ? { sent_at: new Date().toISOString() } : { failed_at: new Date().toISOString(), error_message: "Envoi de la confirmation non vérifié." }),
+  });
+  return accepted;
+}
+
 async function confirmBooking(req, res, client) {
   if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" });
   if (!await getAdmin(req, client)) return json(res, 401, { error: "Session administrateur requise" });
@@ -193,8 +224,9 @@ async function confirmBooking(req, res, client) {
   const lead = booking.leads;
   if (!lead?.email) return json(res, 400, { error: "Le client n’a pas d’adresse email" });
   if (booking.status === "confirmed") return json(res, 200, { ok: true, booking: { id: booking.id, status: booking.status, starts_at: booking.starts_at, ends_at: booking.ends_at }, email_sent: false, already_confirmed: true });
-  const { data: updated, error: updateError } = await client.from("bookings").update({ status: "confirmed", updated_at: new Date().toISOString() }).eq("id", bookingId).select("id,status,starts_at,ends_at").single();
+  const { data: updated, error: updateError } = await client.from("bookings").update({ status: "confirmed", updated_at: new Date().toISOString() }).eq("id", bookingId).eq("status", "requested").select("id,status,starts_at,ends_at").maybeSingle();
   if (updateError) return json(res, 500, { error: "Impossible de confirmer la réservation" });
+  if (!updated) return json(res, 409, { error: "Le statut du rendez-vous vient de changer." });
   const configured = Boolean(process.env.EMAIL_FROM && process.env.EMAIL_PASSWORD && process.env.SMTP_HOST && process.env.SMTP_PORT);
   if (configured) {
     try {
@@ -218,6 +250,7 @@ export default async function handler(req, res) {
     if (queryRoute === "mail-status") return await readBookingMailStatus(req, res, client, getAdmin);
     if (queryRoute === "contact-mail-status") return await readClientRequestMailStatus(req,res,client,getAdmin);
     if (queryRoute === "notifications-cron") return await runShowroomNotificationCron(req, res, client);
+    if (queryRoute === "showroom-confirm-link" && req.method === "GET") return showConfirmationPage(res);
     if (req.method === "POST" && !req.body) {
       try {
         const raw = await getRawBody(req, { limit: "256kb" });
@@ -230,6 +263,15 @@ export default async function handler(req, res) {
       }
     }
     const route = queryRoute || clean(req.body?.route, 30);
+    if (route === "showroom-confirm-link") {
+      if (req.method !== "POST") return json(res, 405, { error: "Méthode non autorisée." });
+      if (req.headers.origin !== "https://gaspardnz.style") return json(res, 403, { error: "Ouvrez le lien depuis le site officiel." });
+      const claims = readShowroomToken(req.body?.token, linkSigningKey());
+      if (!claims) return json(res, 400, { error: "Lien invalide ou expiré." });
+      if (!process.env.GNZ_CONTACT_RESEND_SMTP_KEY) return json(res, 503, { error: "L’envoi de la confirmation est temporairement indisponible." });
+      const { status, ...payload } = await confirmFromLink(client, claims, (row) => notifyLinkConfirmation(row, client));
+      return json(res, status, payload);
+    }
     if (route === "contact-mail-worker") {
       const addresses = showroomRecipients();
       const { from, send } = contactMailTransport(addresses.from, validateEnv() ? createTransporter : null);

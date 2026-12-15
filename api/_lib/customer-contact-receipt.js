@@ -27,10 +27,13 @@ const escapeNotice = (value) => String(value).replace(/[&<>"']/g, (c) => ({"&":"
 export function brandContactNotice(notice) {
   const footer = ["GaspardNZ","S’habiller autrement",`Contacter Gaspard : ${contact}`,`Site officiel : ${website}`,`Application iPhone : ${iosApp}`].join("\n");
   const content = notice.html || escapeNotice(notice.text).replace(/\n/g,"<br>");
+  const action = /^https:\/\/gaspardnz\.style\/api\/booking\?route=showroom-confirm-link#[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(notice.showroomAction || "")
+    ? `<p><a href="${escapeNotice(notice.showroomAction)}" style="display:inline-block;background:#6f233d;color:#fff;padding:12px 18px;border-radius:6px;font-weight:600;text-decoration:none">Confirmer le rendez-vous</a></p>` : "";
+  const { showroomAction, ...mail } = notice;
   return {
-    ...notice,
+    ...mail,
     text: `${notice.text}\n\n${footer}`,
-    html: `<div lang="fr" style="color:#272125;font:15px/1.6 Arial,sans-serif;max-width:560px">${content}<div style="margin-top:20px">${signatureHtml}</div></div>`,
+    html: `<div lang="fr" style="color:#272125;font:15px/1.6 Arial,sans-serif;max-width:560px">${content}${action}<div style="margin-top:20px">${signatureHtml}</div></div>`,
     attachments: [{filename:"gaspardnz-cravate.png", content:Buffer.from(logoPng,"base64"), contentType:"image/png", cid:logoCid, contentDisposition:"inline"}],
   };
 }
