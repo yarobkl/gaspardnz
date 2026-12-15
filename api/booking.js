@@ -236,6 +236,7 @@ export default async function handler(req, res) {
       return await processContactOutbox(req,res,client,{
         addresses:{ ...addresses, from },webhookSecret:process.env.GNZ_CLIENT_REQUEST_MAIL_TOKEN,
         send,
+        customerReceiptKey:process.env.GNZ_CONTACT_RESEND_SMTP_KEY,
       });
     }
     if (route === "availability") return await availability(req, res, client);

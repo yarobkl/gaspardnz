@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { processCustomerContactReceipts } from "./customer-contact-receipt.js";
 import { attemptTeamNotice } from "./booking-notifications.js";
 import { recordOriginLabel } from "../../shared/request-origin.js";
 
@@ -33,14 +34,15 @@ export function crmContactNotice(lead, { from, to }) {
   };
 }
 
-export async function processContactOutbox(req, res, client, { addresses, send, webhookSecret }) {
+export async function processContactOutbox(req, res, client, { addresses, send, webhookSecret, customerReceiptKey }) {
   const reply = (code, body) => res.status(code).setHeader("Cache-Control", "no-store").json(body);
   if (req.method !== "POST") return reply(405,{error:"Méthode non autorisée"});
   if (!contactWebhookAuthorized(req.headers.authorization,webhookSecret)) return reply(401,{error:"Accès non autorisé"});
   const leadId = req.body?.lead_id ?? null;
   if (leadId !== null && (typeof leadId !== "string" || !SAFE_ID.test(leadId))) return reply(400,{error:"Identifiant invalide"});
+  const receipt = processCustomerContactReceipts(client,leadId,customerReceiptKey).then(() => true, () => false);
   const {data: jobs,error} = await client.rpc("claim_client_request_mails",{p_lead_id:leadId});
-  if (error) return reply(503,{error:"Suivi indisponible"});
+  if (error) { await receipt; return reply(503,{error:"Suivi indisponible"}); }
   const outcomes = await Promise.allSettled((jobs || []).map(async (job) => {
     const { data: lead, error: readError } = await client.from("leads")
       .select("id,request_type,full_name,email,phone,message,source,metadata,created_at").eq("id",job.lead_id).maybeSingle();
@@ -61,5 +63,5 @@ export async function processContactOutbox(req, res, client, { addresses, send, 
     if (saveError) throw new Error("État non persisté");
     return outcome.state;
   }));
-  return reply(outcomes.some(x=>x.status==="rejected")?503:200,{processed:outcomes.filter(x=>x.status==="fulfilled").length});
+  return reply(!(await receipt) || outcomes.some(x=>x.status==="rejected")?503:200,{processed:outcomes.filter(x=>x.status==="fulfilled").length});
 }

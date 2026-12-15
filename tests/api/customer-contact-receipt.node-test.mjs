@@ -1,0 +1,34 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { sendCustomerContactReceipt, processCustomerContactReceipts } from "../../api/_lib/customer-contact-receipt.js";
+import { processContactOutbox } from "../../api/_lib/contact-mail-worker.js";
+const job = { lead_id:"fake-request-test", recipient:"customer@example.test" };
+test("only the customer receives the exact approved acknowledgment", async () => {
+  const calls = [];
+  const response = async (_url, input) => {
+    calls.push(input);
+    return {ok:true,json:async()=>({id:"test-send-id"})};
+  };
+  assert.deepEqual(await sendCustomerContactReceipt(job,"fake-test-key",response), {state:"accepted",provider_message_id:"test-send-id"});
+  await sendCustomerContactReceipt(job,"fake-test-key",response);
+  assert.equal(calls[0].headers["Idempotency-Key"],calls[1].headers["Idempotency-Key"]);
+  const body = JSON.parse(calls[0].body);
+  assert.deepEqual(body.to,[job.recipient]);
+  assert.equal(body.from,"GaspardNZ <no-reply@gaspardnz.style>");
+  assert.equal(body.subject,"GaspardNZ a bien reçu votre demande");
+  assert.match(body.text,/Votre demande a bien été enregistrée/);
+  assert.match(body.text,/si besoin, convenir d’un rendez-vous/);
+  assert.ok(!body.cc && !body.bcc);
+});
+test("missing recipient is skipped, permanent failures are not retried, temporary failures are", async () => {
+  assert.deepEqual(await sendCustomerContactReceipt({...job,recipient:null},"test",()=>assert.fail()),{state:"skipped"});
+  for(const [status,state] of [[400,"failed"],[403,"failed"],[429,"retry"],[503,"retry"]]) {
+    assert.deepEqual(await sendCustomerContactReceipt(job,"test",async()=>({ok:false,status})),{state});
+  }
+});
+test("no key means no attempt and unauthorized HTTP does not access the queue", async () => {
+  const client={rpc:()=>assert.fail("Unexpected RPC")};
+  await processCustomerContactReceipts(client, null, null);
+  const res={status(code){assert.equal(code,401);return this;},setHeader(){return this;},json(){}};
+  await processContactOutbox({method:"POST",headers:{}},res,client,{webhookSecret:"a".repeat(32),customerReceiptKey:"test"});
+});
