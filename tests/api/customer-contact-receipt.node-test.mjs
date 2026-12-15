@@ -32,3 +32,27 @@ test("no key means no attempt and unauthorized HTTP does not access the queue", 
   const res={status(code){assert.equal(code,401);return this;},setHeader(){return this;},json(){}};
   await processContactOutbox({method:"POST",headers:{}},res,client,{webhookSecret:"a".repeat(32),customerReceiptKey:"test"});
 });
+
+test("receipt uses the entered given name in HTML and text, otherwise uses neutral greeting", async () => {
+  for (const [first_name,expected] of [
+    ["Camille", "Bonjour Camille,"],
+    ["  Anne-Marie  ", "Bonjour Anne-Marie,"],
+    ["Maël", "Bonjour Maël,"],
+    ["李玲", "Bonjour 李玲,"],
+    [null, "Bonjour,"],
+    ["  ", "Bonjour,"],
+    ["<img src=x>", "Bonjour,"],
+    ["Éva\r\nBcc: extra@example.test", "Bonjour,"],
+  ]) {
+    let payload;
+    const result = await sendCustomerContactReceipt({...job,first_name},"test",async(_url,input)=>{
+      payload=JSON.parse(input.body);
+      return {ok:true,json:async()=>({id:"mock"})};
+    });
+    assert.equal(result.state,"accepted");
+    assert.equal(payload.text.split("\n")[0],expected);
+    assert.ok(payload.html.includes(`<p>${expected}</p>`));
+    assert.deepEqual(payload.to,[job.recipient]);
+    assert.ok(payload.html.includes("gaspardnz-cravate"));
+  }
+});
