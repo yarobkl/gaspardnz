@@ -20,8 +20,8 @@ const clean = (value, max = 2000) => String(value ?? "").replace(/[\u0000-\u001f
 const json = (res, status, payload) => res.status(status).setHeader("Cache-Control", "no-store").json(payload);
 const db = () => createClient(SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 const validEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || "").trim());
-const linkSigningKey = () => process.env.GNZ_SHOWROOM_CONFIRM_LINK_ENABLED === "true"
-  ? process.env.GNZ_CLIENT_REQUEST_MAIL_TOKEN : null;
+const linkLaunch = () => Date.parse(process.env.GNZ_SHOWROOM_CONFIRM_LINK_FROM || "");
+const linkSigningKey = () => linkLaunch() <= Date.now() ? process.env.GNZ_CLIENT_REQUEST_MAIL_TOKEN : null;
 
 const showroomRecipients = () => ({
   from: process.env.EMAIL_FROM,
@@ -59,7 +59,7 @@ async function finishShowroomNotification(client, job, outcome) {
 
 async function deliverShowroomNotification(client, job, bookingDetails) {
   const { data: row, error } = await client.from("bookings")
-    .select("id,provider,status,starts_at,notes,metadata,leads(full_name,email,phone)")
+    .select("id,provider,status,starts_at,created_at,notes,metadata,leads(full_name,email,phone)")
     .eq("id", job.booking_id).maybeSingle();
   if (error) throw error;
   if (!row || row.provider !== "gaspardnz" || row.status !== "requested" || row.metadata?.internal_test === true) {
@@ -81,7 +81,8 @@ async function deliverShowroomNotification(client, job, bookingDetails) {
     booking: { id: row.id, name: row.leads?.full_name, email: row.leads?.email, phone: row.leads?.phone,
       date, time, status: row.status, origin: row.metadata?.submission_origin, project: bookingDetails?.project, need: bookingDetails?.need || row.notes },
     job, addresses: { ...addresses, from: transport.from }, send: transport.send,
-    confirmationLink: process.env.GNZ_CONTACT_RESEND_SMTP_KEY ? makeShowroomLink(row, linkSigningKey()) : null,
+    confirmationLink: process.env.GNZ_CONTACT_RESEND_SMTP_KEY && Date.parse(row.created_at) >= linkLaunch()
+      ? makeShowroomLink(row, linkSigningKey()) : null,
     brand: process.env.GNZ_CONTACT_RESEND_SMTP_KEY ? brandContactNotice : undefined,
   });
   return await finishShowroomNotification(client, job, outcome);
@@ -195,14 +196,24 @@ async function notifyLinkConfirmation(row, client) {
   const start = new Date(row.starts_at);
   const date = start.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris" });
   const time = start.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
-  const address = clean(process.env.SHOWROOM_ADDRESS || "L’adresse du showroom vous sera communiquée directement par GaspardNZ.", 500);
+  const address = clean(process.env.SHOWROOM_ADDRESS || "", 500);
   const transport = contactMailTransport(undefined, null);
   const recipient = row.leads.email.trim().toLowerCase();
-  const subject = "Votre rendez-vous GaspardNZ est confirmé";
-  const text = `Bonjour ${clean(row.leads.full_name, 160)},\n\nVotre rendez-vous au showroom GaspardNZ est confirmé.\n\nDate : ${date}\nHeure (Paris) : ${time}\nLieu : ${address}`;
+  const subject = `On vous attend au showroom GaspardNZ le ${date}`;
+  const name = clean(row.leads.full_name, 160);
+  const text = [
+    name ? `Bonjour ${name},` : "Bonjour,",
+    `Votre rendez-vous est confirmé. Gaspard vous accueillera au showroom le ${date} à ${time} (heure de Paris)${address ? `, à l’adresse suivante : ${address}.` : ". L’adresse vous sera communiquée directement par GaspardNZ."}`,
+    "Ce sera l’occasion de parler de votre projet et de trouver ensemble ce qui vous ressemble.",
+    "Un imprévu ou une question avant votre visite ? Écrivez-nous à gaspardnz.contact@gmail.com.",
+    "À bientôt au showroom,",
+  ].join("\n\n");
   let accepted = false, provider_message_id = null;
   try {
-    const result = await transport.send?.(brandContactNotice({ from: transport.from, to: recipient, subject, text }));
+    const notice = brandContactNotice({ from: transport.from, to: recipient, subject, text });
+    const disclaimer = "Message automatique. Merci de ne pas y répondre directement.";
+    const result = await transport.send?.({ ...notice, text: notice.text + "\n\n" + disclaimer,
+      html: notice.html + `<p style="color:#575055;font:13px system-ui">${disclaimer}</p>` });
     accepted = (result?.accepted || []).some((email) => String(email).toLowerCase() === recipient);
     provider_message_id = result?.messageId || null;
   } catch { /* Do not retry an uncertain SMTP transaction from a repeated click. */ }
