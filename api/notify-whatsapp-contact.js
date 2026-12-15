@@ -1,5 +1,6 @@
 import { requestOriginLabel } from "../shared/request-origin.js";
 import { createHash } from "node:crypto";
+import { contactMailTransport } from "./_lib/contact-mail-transport.js";
 import { adminDb, consumePersistentRateLimit, createTransporter, escapeHtml, isAllowedOrigin, resolveRecipients, sanitizeText, updateEmailLog, validateEnv } from "./send-email.js";
 
 // Destinations are fixed on the server. The browser only supplies an opaque
@@ -91,13 +92,13 @@ export default async function handler(req, res) {
       if (queued.data) return res.status(200).json({ success: queued.data.state === "sent", managed: true });
     }
     const content = formatContactNotification(lead);
-    const transporter = createTransporter();
+    const { from, send } = contactMailTransport(process.env.EMAIL_FROM, createTransporter);
     const results = await Promise.allSettled(RECIPIENTS.map(async recipient => {
       const claim = await claimNotification(db, lead, recipient, content.subject);
       if (!claim.send) return claim.sent === true;
       try {
-        const info = await transporter.sendMail({ from: process.env.EMAIL_FROM, to: RECIPIENTS[0], cc: RECIPIENTS[1],
-          envelope: { from: process.env.EMAIL_FROM, to: [recipient] }, ...content });
+        const info = await send({ from, to: RECIPIENTS[0],
+          envelope: { from, to: [recipient] }, ...content });
         const accepted = (info.accepted || []).some(email => String(email).toLowerCase() === recipient);
         if (!accepted) throw new Error("SMTP recipient not accepted");
         await updateEmailLog(db, claim.id, { status: "sent", provider_message_id: info.messageId || null, sent_at: new Date().toISOString(), error_message: null, failed_at: null });

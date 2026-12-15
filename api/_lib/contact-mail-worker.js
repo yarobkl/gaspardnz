@@ -11,7 +11,7 @@ export const contactWebhookAuthorized = (header, expected) => {
   return actual.length === wanted.length && timingSafeEqual(actual,wanted);
 };
 
-export function crmContactNotice(lead, addresses) {
+export function crmContactNotice(lead, { from, to }) {
   const cat = lead.request_type === "partner_contact" ? "Demande via un partenaire"
     : lead.request_type === "partner_application" ? "Candidature partenaire" : "Nouvelle demande de contact";
   const name = clean(lead.full_name, 160);
@@ -20,7 +20,7 @@ export function crmContactNotice(lead, addresses) {
   const label = recordOriginLabel(lead) || (lead.metadata?.entry_point === "parler_a_gaspard" ? "Site web" : "Non précisée");
   const project = clean(lead.metadata?.project_label || lead.metadata?.partner_slug, 200);
   const date = new Date(lead.created_at);
-  return { ...addresses, ...(email(replyTo) ? { replyTo } : {}),
+  return { from, to, ...(email(replyTo) ? { replyTo } : {}),
     subject: `${cat} · ${label} : ${name || "Nom non renseigné"}`,
     text: [`Nom et prénom : ${name || "Non renseigné"}`,`Origine : ${label}`,`Téléphone : ${phone || "Non renseigné"}`,
       `E-mail : ${email(replyTo) ? replyTo : "Non renseigné"}`,

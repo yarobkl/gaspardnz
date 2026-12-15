@@ -5,6 +5,7 @@ import calcomWebhook from "./_lib/calcom-webhook.js";
 import { createClient } from "@supabase/supabase-js";
 import { consumePersistentRateLimit, createTransporter, validateEnv } from "./send-email.js";
 import { attemptShowroomNotice } from "./_lib/booking-notifications.js";
+import { contactMailTransport } from "./_lib/contact-mail-transport.js";
 import { processContactOutbox } from "./_lib/contact-mail-worker.js";
 import { readBookingMailStatus, readClientRequestMailStatus } from "./_lib/read-booking-mail-status.js";
 
@@ -230,10 +231,11 @@ export default async function handler(req, res) {
     }
     const route = queryRoute || clean(req.body?.route, 30);
     if (route === "contact-mail-worker") {
-      let transport;
+      const addresses = showroomRecipients();
+      const { from, send } = contactMailTransport(addresses.from, validateEnv() ? createTransporter : null);
       return await processContactOutbox(req,res,client,{
-        addresses:showroomRecipients(),webhookSecret:process.env.GNZ_CLIENT_REQUEST_MAIL_TOKEN,
-        send:validateEnv() ? (message) => (transport ||= createTransporter()).sendMail(message) : null,
+        addresses:{ ...addresses, from },webhookSecret:process.env.GNZ_CLIENT_REQUEST_MAIL_TOKEN,
+        send,
       });
     }
     if (route === "availability") return await availability(req, res, client);

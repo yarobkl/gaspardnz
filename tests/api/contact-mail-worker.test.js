@@ -16,9 +16,12 @@ it("classifies an existing native lead as iPhone, without mistaking WhatsApp web
   expect(requestTypeLabel("booking_intent")).toContain("pas une demande");
 });
 
-it("formats the real contact, with Gaspard primary and admin in copy, not a fictional appointment", () => {
+it("formats the real contact, with Gaspard as sole visible recipient, not a fictional appointment", () => {
   const mail=crmContactNotice(contact,addresses);
-  expect(mail).toMatchObject({...addresses,replyTo:"alma@example.com"});
+  expect(mail).toMatchObject({from:addresses.from,to:addresses.to,replyTo:"alma@example.com"});
+  expect(mail).not.toHaveProperty("cc");
+  expect(mail).not.toHaveProperty("bcc");
+  expect(mail.text).not.toContain(addresses.cc);
   expect(mail.text).toContain("App iPhone");
   expect(mail.text).toContain("+33100000000");
   expect(mail.text).not.toContain("Date de rendez-vous");
@@ -44,6 +47,8 @@ it("claims once, uses one SMTP envelope for both, and preserves a rejected copy 
   const send=vi.fn(async()=>({accepted:[addresses.to],rejected:[addresses.cc],rejectedErrors:[{recipient:addresses.cc,responseCode:450}]}));
   await processContactOutbox({method:"POST",headers:{authorization:`Bearer ${token}`},body:{lead_id:leadId}},res,client,{addresses,webhookSecret:token,send});
   expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0][0]).not.toHaveProperty("cc");
+  expect(send.mock.calls[0][0]).not.toHaveProperty("bcc");
   expect(send.mock.calls[0][0].envelope.to).toEqual([addresses.to,addresses.cc]);
   expect(update).toHaveBeenCalledWith(expect.objectContaining({state:"retry",pending_targets:["copy"],failed_targets:[]}));
   expect(res.status).toHaveBeenCalledWith(200);
