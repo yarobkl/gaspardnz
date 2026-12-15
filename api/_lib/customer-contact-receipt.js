@@ -29,18 +29,26 @@ const html = `<!doctype html><html lang="fr"><body>
 </td></tr></table>
 <p style="color:#575055;font-size:13px">Ce message est envoyé automatiquement. Merci de ne pas y répondre.</p>
 </div></body></html>`;
+// The value comes from the direct contact form’s explicit given-name field.
+function greeting(value) {
+  if (typeof value !== "string") return "Bonjour,";
+  const name = value.trim().replace(/ +/g, " ");
+  if (name.length > 80 || !/^\p{L}[\p{L}\p{M}]*(?:[ ’'\-‐‑]\p{L}[\p{L}\p{M}]*)*$/u.test(name)) return "Bonjour,";
+  return `Bonjour ${name},`;
+}
 const mailbox = /^[^\s<>,@]+@[^\s<>,@]+\.[^\s<>,@]+$/;
 
 export async function sendCustomerContactReceipt(job, key, fetcher = fetch) {
   if (typeof job.recipient !== "string" || job.recipient.length > 254 || !mailbox.test(job.recipient)) {
     return { state: "skipped" };
   }
+  const salutation = greeting(job.first_name);
   try {
     const response = await fetcher("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: "Bearer " + key, "Content-Type": "application/json",
         "Idempotency-Key": "gnz-contact-receipt/" + job.lead_id },
-      body: JSON.stringify({ from:"GaspardNZ <no-reply@gaspardnz.style>", to:[job.recipient], subject, text, html,
+      body: JSON.stringify({ from:"GaspardNZ <no-reply@gaspardnz.style>", to:[job.recipient], subject, text: text.replace("Bonjour,", () => salutation), html: html.replace("<p>Bonjour,</p>", () => `<p>${salutation}</p>`),
         attachments: [{ filename:"gaspardnz-cravate.png", content_type:"image/png", content_id:logoCid, content:logoPng }] }),
       signal: AbortSignal.timeout(6000),
     });
@@ -64,7 +72,8 @@ export async function processCustomerContactReceipts(client, leadId, key) {
     if (outcome.state === "retry" && job.attempts >= 3) outcome.state = "uncertain";
     const now = new Date();
     const { error: saveError } = await client.from("customer_contact_receipt_outbox").update({
-      ...outcome, recipient: outcome.state === "retry" ? job.recipient : null, claim_token:null,
+      ...outcome, recipient: outcome.state === "retry" ? job.recipient : null,
+      first_name: outcome.state === "retry" ? job.first_name ?? null : null, claim_token:null,
       lease_until:null, updated_at:now.toISOString(),
       ...(outcome.state === "retry" ? {next_attempt_at:new Date(now.getTime()+15*60*1000).toISOString()} : {}),
     }).eq("lead_id",job.lead_id).eq("state","sending").eq("claim_token",job.claim_token);
