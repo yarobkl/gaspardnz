@@ -13,12 +13,7 @@ const text = [
   `Application iPhone : ${iosApp}`, "",
   "Ce message est envoyé automatiquement. Merci de ne pas y répondre.",
 ].join("\n");
-const html = `<!doctype html><html lang="fr"><body>
-<div style="color:#272125;font:16px/1.6 Arial,sans-serif;max-width:560px">
-<p>Bonjour,</p>
-<p>Merci d’avoir contacté GaspardNZ. Votre demande a bien été enregistrée. Gaspard vous recontactera pour échanger sur votre projet et, si besoin, convenir d’un rendez-vous.</p>
-<p>À bientôt,</p>
-<table role="presentation" cellpadding="0" cellspacing="0"><tr>
+const signatureHtml = `<table role="presentation" cellpadding="0" cellspacing="0"><tr>
 <td valign="top" style="padding:4px 12px 0 0"><img src="cid:${logoCid}" width="14" height="45" alt="" style="display:block;border:0"></td>
 <td style="border-left:2px solid #6f233d;padding-left:13px;font:14px/1.6 Arial,sans-serif">
 <strong style="font-size:19px;color:#6f233d">GaspardNZ</strong><br>
@@ -26,7 +21,25 @@ const html = `<!doctype html><html lang="fr"><body>
 <a href="mailto:${contact}" style="color:#6f233d">${contact}</a><br>
 <a href="${website}" style="color:#6f233d">Site officiel</a><span style="color:#3b3236"> · </span>
 <a href="${iosApp}" style="color:#6f233d">Application iPhone</a>
-</td></tr></table>
+</td></tr></table>`;
+const escapeNotice = (value) => String(value).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+
+export function brandContactNotice(notice) {
+  const footer = ["GaspardNZ","S’habiller autrement",`Contacter Gaspard : ${contact}`,`Site officiel : ${website}`,`Application iPhone : ${iosApp}`].join("\n");
+  const content = notice.html || escapeNotice(notice.text).replace(/\n/g,"<br>");
+  return {
+    ...notice,
+    text: `${notice.text}\n\n${footer}`,
+    html: `<div lang="fr" style="color:#272125;font:15px/1.6 Arial,sans-serif;max-width:560px">${content}<div style="margin-top:20px">${signatureHtml}</div></div>`,
+    attachments: [{filename:"gaspardnz-cravate.png", content:Buffer.from(logoPng,"base64"), contentType:"image/png", cid:logoCid, contentDisposition:"inline"}],
+  };
+}
+const html = `<!doctype html><html lang="fr"><body>
+<div style="color:#272125;font:16px/1.6 Arial,sans-serif;max-width:560px">
+<p>Bonjour,</p>
+<p>Merci d’avoir contacté GaspardNZ. Votre demande a bien été enregistrée. Gaspard vous recontactera pour échanger sur votre projet et, si besoin, convenir d’un rendez-vous.</p>
+<p>À bientôt,</p>
+${signatureHtml}
 <p style="color:#575055;font-size:13px">Ce message est envoyé automatiquement. Merci de ne pas y répondre.</p>
 </div></body></html>`;
 // The value comes from the direct contact form’s explicit given-name field.
