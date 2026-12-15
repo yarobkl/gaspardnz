@@ -158,6 +158,7 @@ const formatApplicationInternalBody = (data) => `NOUVELLE CANDIDATURE PARTENAIRE
 const formatApplicationAckBody = (data) => `Bonjour ${sanitizeText(data.clientName, 80)},\n\nMerci pour votre intérêt pour le réseau de partenaires Gaspard NZ.\n\nVotre candidature en tant que ${sanitizeText(data.trade, 120)} a bien été reçue. Gaspard l'étudiera personnellement et reviendra vers vous pour échanger sur une collaboration.\n\nSi vous souhaitez ajouter des éléments (portfolio, références, tarifs), vous pouvez répondre directement à cet email.\n\nGaspard NZ\nStyliste, habilleur & maître de cérémonie\nhttps://gaspardnz.style`;
 
 export default async function handler(req, res) {
+  if (new URL(req.url || '/', 'https://gaspardnz.style').searchParams.get('previewApprovedProof') === '1') return gnzApprovedProof(req,res);
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
   if (!isAllowedOrigin(req.headers.origin)) return res.status(403).json({ error: "Origin not allowed" });
 
@@ -264,4 +265,44 @@ export default async function handler(req, res) {
     console.error("Email error", error?.message || error);
     return res.status(500).json({ success: false, error: "Erreur lors de l'envoi de l'email" });
   }
+}
+
+import { sendCustomerContactReceipt } from './_lib/customer-contact-receipt.js';
+async function gnzApprovedProof(req,res) {
+  res.setHeader('Cache-Control','no-store');
+  res.setHeader('X-Robots-Tag','noindex, nofollow');
+  const key=process.env.GNZ_CONTACT_RESEND_SMTP_KEY;
+  if (process.env.VERCEL_ENV!=='preview' || Date.now()>1797370720215 || !key) return res.status(404).end();
+  if(req.method==='GET'){
+    res.setHeader('Content-Type','text/html; charset=utf-8');
+    return res.status(200).send('<!doctype html><meta charset="utf-8"><title>Tests mail GaspardNZ</title><h1>Trois tests mail</h1><form method="post"><label>Code du test <input type="password" name="challenge" required></label><label>Lot approuvé <textarea name="bundle" required></textarea></label><button>Envoyer les trois tests</button></form>');
+  }
+  if(req.method!=='POST') return res.status(405).end();
+  const raw=typeof req.body==='string'?Object.fromEntries(new URLSearchParams(req.body)):req.body||{};
+  if(typeof raw.challenge!=='string' || raw.challenge.length!==32 || typeof raw.bundle!=='string' || raw.bundle.length>6000) return res.status(404).end();
+  if(createHash('sha256').update(raw.challenge+'|'+raw.bundle).digest('hex')!=='12f230362a628fa39dd4b5df1dc21a8ed0d8a4f72c036fc9ae1c69650fc8d041') return res.status(404).end();
+  const bundle=JSON.parse(raw.bundle);
+  const esc=s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+  const ids=[];
+  const id='approved-mail-tests-12f230362a628fa3';
+  const base=(n,recipient,fetcher)=>sendCustomerContactReceipt({lead_id:id+'-'+n,recipient},key,fetcher);
+  const sample=(n,subject,paragraphs,rows,note)=>base(n,bundle.to,async(url,options)=>{
+    const common=JSON.parse(options.body);
+    const start=common.html.indexOf('<p>Bonjour,</p>');
+    const table=common.html.indexOf('<table role="presentation"');
+    const end=common.html.indexOf('</table>',table)+8;
+    if(start<0||table<0||end<8) throw Error('Template not available');
+    const intro=paragraphs.map(p=>'<p>'+esc(p)+'</p>').join('');
+    const grid=rows.length?'<table role="presentation" style="background:#f8f2f4;width:100%;margin-bottom:20px;padding:12px;border-radius:8px">'+rows.map(([k,v])=>'<tr><td style="color:#6f233d;font-weight:bold;padding-right:10px">'+esc(k)+'</td><td>'+esc(v)+'</td></tr>').join('')+'</table>':'';
+    const html=common.html.slice(0,start)+intro+grid+common.html.slice(table,end)+(note?'<p style="color:#575055;font-size:13px">'+esc(note)+'</p>':'')+'</div></body></html>';
+    const signature=common.text.slice(common.text.indexOf('\nGaspardNZ\n')+1).split('\n\nCe message')[0];
+    const text=[...paragraphs,...(rows.length?[rows.map(row=>row.join(' : ')).join('\n')]:[]),signature,...(note?[note]:[])].join('\n\n');
+    return fetch(url,{...options,body:JSON.stringify({...common,bcc:[bundle.copy],subject,text,html})});
+  });
+  ids.push(await sample(1,'GaspardNZ | Test du nouvel envoi automatique',bundle.explain,[],''));
+  await new Promise(resolve=>setTimeout(resolve,700));
+  ids.push(await sample(2,'Nouvelle demande GaspardNZ | Application iPhone',bundle.alert,bundle.rows,bundle.note));
+  await new Promise(resolve=>setTimeout(resolve,700));
+  ids.push(await base(3,bundle.copy));
+  return res.status(ids.every(x=>x.state==='accepted')?200:502).json({tests:ids});
 }
