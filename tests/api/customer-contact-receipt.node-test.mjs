@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sendCustomerContactReceipt, processCustomerContactReceipts } from "../../api/_lib/customer-contact-receipt.js";
+import { brandContactNotice, sendCustomerContactReceipt, processCustomerContactReceipts } from "../../api/_lib/customer-contact-receipt.js";
 import { processContactOutbox } from "../../api/_lib/contact-mail-worker.js";
 const job = { lead_id:"fake-request-test", recipient:"customer@example.test" };
 test("only the customer receives the exact approved acknowledgment", async () => {
@@ -55,4 +55,18 @@ test("receipt uses the entered given name in HTML and text, otherwise uses neutr
     assert.deepEqual(payload.to,[job.recipient]);
     assert.ok(payload.html.includes("gaspardnz-cravate"));
   }
+});
+
+test("team alert adds the branded inline signature without visible copy headers and escapes user markup",()=>{
+  const base={to:"gaspard@example.test", replyTo:"client@example.test",text:"Origine : App iPhone\n<unsafe>"};
+  const notice=brandContactNotice(base);
+  assert.equal(notice.to,base.to);
+  assert.equal(notice.replyTo,base.replyTo);
+  assert.equal(notice.cc,undefined);
+  assert.equal(notice.bcc,undefined);
+  assert.match(notice.html,/Origine : App iPhone/);
+  assert.match(notice.html,/&lt;unsafe&gt;/);
+  assert.match(notice.html,/cid:gaspardnz-cravate/);
+  assert.equal(notice.attachments[0].cid,"gaspardnz-cravate");
+  assert.match(notice.text,/S’habiller autrement/);
 });
