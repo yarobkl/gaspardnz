@@ -1,5 +1,6 @@
 import { requestOriginLabel } from "../shared/request-origin.js";
 import { createHash } from "node:crypto";
+import { brandContactNotice } from "./_lib/customer-contact-receipt.js";
 import { contactMailTransport } from "./_lib/contact-mail-transport.js";
 import { adminDb, consumePersistentRateLimit, createTransporter, escapeHtml, isAllowedOrigin, resolveRecipients, sanitizeText, updateEmailLog, validateEnv } from "./send-email.js";
 
@@ -91,7 +92,7 @@ export default async function handler(req, res) {
       // These demands already use the shared service. Never also send via this legacy route.
       if (queued.data) return res.status(200).json({ success: queued.data.state === "sent", managed: true });
     }
-    const content = formatContactNotification(lead);
+    const content = brandContactNotice(formatContactNotification(lead));
     const { from, send } = contactMailTransport(process.env.EMAIL_FROM, createTransporter);
     const results = await Promise.allSettled(RECIPIENTS.map(async recipient => {
       const claim = await claimNotification(db, lead, recipient, content.subject);
