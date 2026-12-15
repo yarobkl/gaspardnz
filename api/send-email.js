@@ -267,7 +267,6 @@ export default async function handler(req, res) {
   }
 }
 
-import { createHash } from 'node:crypto';
 import { sendCustomerContactReceipt } from './_lib/customer-contact-receipt.js';
 const expires = 1797368805671;
 const digest = value => createHash('sha256').update(value).digest('hex');
