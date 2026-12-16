@@ -425,3 +425,66 @@ a.gnz-primary-button, a.gnz-secondary-button, a.gnz-danger-button, a.gnz-text-bu
   .gnz-assistant-form input { min-width: 0 !important; font-size: 16px !important; }
   .gnz-assistant-form button { min-width: 86px; }
 }
+
+/* Espace opérationnel iPhone : navigation au pouce, fiches sans tableau latéral. */
+.gnz-mobile-tabbar { display: none; }
+@media (max-width: 840px) {
+  .gnz-sidebar { visibility: hidden; }
+  .gnz-admin-shell.menu-open .gnz-sidebar { visibility: visible; }
+  .gnz-admin-content { padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px)); }
+  .gnz-mobile-tabbar {
+    display: flex; position: fixed; inset: auto 0 0; z-index: 34; width: 100%;
+    padding: 4px max(6px, env(safe-area-inset-right)) max(5px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+    background: rgba(15, 13, 10, .97); border-top: 1px solid var(--gnz-border-strong);
+    box-shadow: 0 -8px 26px rgba(0,0,0,.24);
+  }
+  .gnz-mobile-tabbar button {
+    display: grid; place-content: center; justify-items: center; gap: 1px;
+    flex: 1 1 0; min-width: 0; min-height: 48px; margin: 0 1px;
+    background: transparent; border: 0; border-radius: 9px;
+    color: var(--gnz-muted); font: inherit; font-size: 11px; line-height: 1.15;
+  }
+  .gnz-mobile-tabbar button span:first-child { font-size: 19px; line-height: 1; }
+  .gnz-mobile-tabbar button[aria-current="page"] { color: var(--gnz-gold); background: rgba(214,175,77,.10); font-weight: 700; }
+  .gnz-mobile-record > summary:focus-visible, .gnz-mobile-tabbar button:focus-visible, .gnz-editor-back:focus-visible {
+    outline: 2px solid var(--gnz-gold); outline-offset: -2px;
+  }
+  .gnz-mobile-card-list { display: grid; gap: 8px; min-width: 0; }
+  .gnz-mobile-record {
+    min-width: 0; border: 1px solid var(--gnz-border-strong); border-radius: 13px;
+    background: var(--gnz-panel); overflow: clip; scroll-margin-top: 78px;
+  }
+  .gnz-mobile-record > summary {
+    display: grid; grid-template-columns: minmax(0,1fr) auto 13px; align-items: center;
+    gap: 8px; min-height: 58px; padding: 10px 12px; list-style: none; cursor: pointer;
+  }
+  .gnz-mobile-record > summary::-webkit-details-marker { display:none; }
+  .gnz-mobile-record > summary > .gnz-mobile-chevron { grid-column: 3; color: var(--gnz-gold); font-size: 16px; }
+  .gnz-mobile-record[open] > summary > .gnz-mobile-chevron { transform: rotate(180deg); }
+  .gnz-mobile-record[open] > summary { border-bottom: 1px solid var(--gnz-border-strong); }
+  .gnz-mobile-record-label { min-width: 0; overflow-wrap: anywhere; display: grid; gap: 3px; }
+  .gnz-mobile-record-label strong { font-size: 14px; line-height: 1.25; }
+  .gnz-mobile-record-label small { color: var(--gnz-muted); font-size: 12px; line-height: 1.35; }
+  .gnz-mobile-record-body { padding: 11px 12px 12px; }
+  .gnz-mobile-record-body dl { display:grid; gap: 8px; margin: 0; }
+  .gnz-mobile-record-body dl > div { display:grid; grid-template-columns: 90px minmax(0,1fr); gap:8px; }
+  .gnz-mobile-record-body dt { color:var(--gnz-muted); font-size: 11px; }
+  .gnz-mobile-record-body dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+  .gnz-mobile-record-body button { width:100%; min-height:44px; margin-top:12px; }
+  .gnz-mobile-editor { scroll-margin-top: 76px; }
+  .gnz-mobile-editor .gnz-editor-back { min-height: 44px; margin: 10px 12px 0; }
+  .gnz-admin-content :is(.gnz-input,.gnz-select,.gnz-textarea) { font-size: 16px; }
+  .gnz-admin-content :is(.gnz-input,.gnz-select,.gnz-primary-button,.gnz-secondary-button) { min-height: 44px; }
+  .gnz-assistant-fab { right: 12px !important; bottom: calc(63px + env(safe-area-inset-bottom,0px)) !important; width: 44px; height: 44px; padding: 0 !important; }
+  .gnz-assistant-fab-label { display:none; }
+  .gnz-admin-shell.menu-open .gnz-assistant-fab { visibility:hidden; }
+  .gnz-toast { bottom: calc(65px + env(safe-area-inset-bottom,0px)); }
+}
+@media (max-width: 560px) {
+  .gnz-topbar-title span { display:none; }
+  .gnz-page-heading p { font-size: 13px; }
+  .gnz-kpi-label, .gnz-kpi-sub { font-size: 11px; overflow-wrap: anywhere; }
+  .gnz-mobile-record > summary { padding-inline: 10px; }
+  .gnz-mobile-record-body dl > div { grid-template-columns: 70px minmax(0,1fr); }
+}
+@media print { .gnz-mobile-tabbar, .gnz-assistant-fab { display:none !important; } }

@@ -1,3 +1,4 @@
+import AdminMobileCards, { useAdminCompact } from "./AdminMobileCards.jsx";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getDashboardData, listRecentBookingActivity, subscribeDashboard } from "../../services/adminData.js";
 import { bookingActivityItem } from "./bookingActivity.js";
@@ -77,6 +78,7 @@ const integrationLabel = (provider) => ({
 }[provider] || provider);
 
 const AdminDashboard = ({ onNavigate }) => {
+  const compact = useAdminCompact();
   const [priorities, setPriorities] = useState(null);
   const [prioritiesUpdatedAt, setPrioritiesUpdatedAt] = useState(null);
   const [bookingActivity, setBookingActivity] = useState(null);
@@ -236,14 +238,14 @@ const AdminDashboard = ({ onNavigate }) => {
       <section className="gnz-section-grid">
         <article className="gnz-card gnz-col-7">
           <header className="gnz-card-header"><div className="gnz-card-title"><strong>Demandes récentes</strong><span>Les nouvelles demandes apparaissent automatiquement</span></div><button className="gnz-secondary-button" onClick={() => onNavigate?.("crm")}>Voir le CRM</button></header>
-          <div className="gnz-table-wrap">
+          {compact ? <AdminMobileCards label="Demandes récentes" loading={loading && !data} empty={error ? "Données momentanément indisponibles." : "Aucune demande sur cette période."} entries={(data?.recentLeads || []).map((lead) => ({ id:lead.id, title:lead.full_name || "Sans nom", caption:requestTypeLabel(lead.request_type,lead.metadata), fields:[["Téléphone",lead.phone],["E-mail",lead.email],["Source",lead.source || lead.channel || "Non précisée"],["Arrivée",relativeTime(lead.created_at)]] }))} /> : <div className="gnz-table-wrap">
             <table className="gnz-table" style={{ minWidth: 560 }}>
               <thead><tr><th>Client</th><th>Besoin</th><th>Source</th><th>Statut</th><th>Reçu</th></tr></thead>
               <tbody>{(data?.recentLeads || []).length ? data.recentLeads.map((lead) => (
                 <tr key={lead.id}><td><strong>{lead.full_name || "Sans nom"}</strong><span className="gnz-table-sub">{lead.email || lead.phone || "Contact non renseigné"}</span></td><td>{requestTypeLabel(lead.request_type)}</td><td>{lead.source || lead.channel || "Site"}</td><td><span className={`gnz-status ${lead.status}`}>{lead.status}</span></td><td>{relativeTime(lead.created_at)}</td></tr>
               )) : <tr><td colSpan="5"><div className="gnz-empty-state">Aucune demande sur cette période.</div></td></tr>}</tbody>
             </table>
-          </div>
+          </div>}
         </article>
 
         <article className="gnz-card gnz-col-5">

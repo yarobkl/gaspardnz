@@ -2,14 +2,23 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { hasPermission, logout } from "../../services/adminAuth.js";
 import { subscribeTailoringOrders } from "../../services/adminData.js";
 import { ALL_SECTIONS, NAV_GROUPS } from "./adminSections.js";
+import { useAdminCompact } from "./AdminMobileCards.jsx";
 import AdminAssistant from "./AdminAssistant.jsx";
 import "../../styles/admin-v2.css";
 
 const DEFAULT_SECTION = "dashboard";
 // Même seuil que la bascule mobile/bureau d'admin-v2.css (@media max-width: 840px).
 const DESKTOP_QUERY = "(min-width: 841px)";
+const mobileSections = [
+  ["dashboard", "Pilotage"],
+  ["bookings", "RDV"],
+  ["crm", "CRM"],
+  ["emails", "E-mails"],
+  ["commandes", "Commandes"],
+];
 
 const AdminLayout = ({ currentSection, onSectionChange, user }) => {
+  const compact = useAdminCompact();
   const [menuOpen, setMenuOpen] = useState(false);
   const [orderNotice, setOrderNotice] = useState(null);
   const notifiedOrderIds = useRef(new Set());
@@ -19,6 +28,10 @@ const AdminLayout = ({ currentSection, onSectionChange, user }) => {
     .map((group) => ({ ...group, items: group.items.filter(allowed) }))
     .filter((group) => group.items.length > 0);
   const visibleItems = visibleGroups.flatMap((group) => group.items);
+  const mobileItems = mobileSections.flatMap(([id, label]) => {
+    const item = visibleItems.find((candidate) => candidate.id === id);
+    return item ? [{ ...item, shortLabel: label }] : [];
+  }).slice(0, 4);
 
   const pathSection = typeof window !== "undefined" ? window.location.pathname.split("/").filter(Boolean)[1] : null;
   const requestedSection = ALL_SECTIONS.some((item) => item.id === pathSection) ? pathSection : currentSection;
@@ -71,14 +84,14 @@ const AdminLayout = ({ currentSection, onSectionChange, user }) => {
   return (
     <div className={`gnz-admin-shell ${menuOpen ? "menu-open" : ""}`}>
       {menuOpen && <button aria-label="Fermer le menu" onClick={() => setMenuOpen(false)} style={{ position:"fixed", inset:0, zIndex:35, background:"rgba(0,0,0,.55)", border:0 }} />}
-      <aside className="gnz-sidebar">
+      <aside className="gnz-sidebar" id="gnz-admin-menu">
         <div className="gnz-sidebar-brand"><div className="gnz-sidebar-logo">GNZ</div><div><strong>GASPARDNZ</strong><span>ADMINISTRATION</span></div></div>
         <nav className="gnz-nav" aria-label="Administration">{visibleGroups.map((group) => <div key={group.label}><div className="gnz-nav-group">{group.label}</div>{group.items.map((item) => <button key={item.id} type="button" className={`gnz-nav-button ${current?.id === item.id && !sectionRefused ? "active" : ""}`} onClick={() => navigate(item.id)}><span className="gnz-nav-icon" aria-hidden="true">{item.icon}</span><span>{item.label}</span></button>)}</div>)}</nav>
         <div className="gnz-sidebar-footer"><div className="gnz-user-chip"><strong>{user?.displayName || user?.email || "Administrateur"}</strong><span>{user?.role || user?.permission || "admin"}</span></div><button type="button" className="gnz-secondary-button" style={{ width:"100%" }} onClick={handleLogout}>Se déconnecter</button></div>
       </aside>
       <main className="gnz-admin-main">
         {orderNotice && <button type="button" className="gnz-toast" style={{ position: "fixed", top: 14, right: 20, bottom: "auto", left: "auto", cursor: "pointer", border: "1px solid var(--gnz-border-strong)" }} onClick={() => { navigate("commandes"); setOrderNotice(null); }}>✂ {orderNotice}</button>}
-        <header className="gnz-topbar"><button type="button" className="gnz-icon-button gnz-mobile-menu" onClick={() => setMenuOpen(true)} aria-label="Ouvrir le menu">☰</button><div className="gnz-topbar-title"><strong>{current?.label}</strong><span>GaspardNZ · données opérationnelles</span></div><div className="gnz-topbar-actions"><span className="gnz-live-pill"><span className="gnz-live-dot" />Synchronisation active</span></div></header>
+        <header className="gnz-topbar"><button type="button" className="gnz-icon-button gnz-mobile-menu" onClick={() => setMenuOpen(true)} aria-label="Ouvrir le menu" aria-controls="gnz-admin-menu" aria-expanded={menuOpen}>☰</button><div className="gnz-topbar-title"><strong>{current?.label}</strong><span>GaspardNZ · données opérationnelles</span></div><div className="gnz-topbar-actions"><span className="gnz-live-pill"><span className="gnz-live-dot" />Synchronisation active</span></div></header>
         <div className="gnz-admin-content">
           {sectionRefused ? (
             <div className="gnz-card"><div className="gnz-empty-state">Cette section n'est pas accessible avec votre rôle{role ? ` (${role})` : ""}.</div></div>
@@ -91,6 +104,12 @@ const AdminLayout = ({ currentSection, onSectionChange, user }) => {
           )}
         </div>
       </main>
+      {compact && mobileItems.length > 0 && <nav className="gnz-mobile-tabbar" aria-label="Raccourcis admin">
+        {mobileItems.map((item) => <button key={item.id} type="button" aria-current={current?.id === item.id && !sectionRefused ? "page" : undefined} onClick={() => navigate(item.id)}>
+          <span aria-hidden="true">{item.icon}</span><span>{item.shortLabel}</span>
+        </button>)}
+        <button type="button" aria-controls="gnz-admin-menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}><span aria-hidden="true">⋯</span><span>Plus</span></button>
+      </nav>}
       <AdminAssistant currentSection={current?.id} />
     </div>
   );

@@ -1,3 +1,4 @@
+import AdminMobileCards, { useAdminCompact } from "./AdminMobileCards.jsx";
 import { useEffect, useMemo, useState } from "react";
 import { listEmails } from "../../services/adminData.js";
 import { getEmailSummary } from "../../services/adminReporting.js";
@@ -7,6 +8,7 @@ const fmtDate = (value) => value ? new Date(value).toLocaleString("fr-FR", { day
 const LABELS = { queued: "En attente", sent: "Envoyé", delivered: "Délivré", opened: "Ouvert", clicked: "Cliqué", failed: "Échec", bounced: "Rejeté" };
 
 export default function AdminEmails() {
+  const compact = useAdminCompact();
   const [rows, setRows] = useState([]);
   const [summary, setSummary] = useState(null);
   const [filter, setFilter] = useState("all");
@@ -35,6 +37,6 @@ export default function AdminEmails() {
       Le SMTP actuel peut confirmer « envoyé » ou « échec ». Les statuts « délivré / ouvert / cliqué » seront activés uniquement avec un prestataire fournissant des webhooks ; tant que ce n'est pas branché, ils restent à zéro au lieu d'être simulés.
     </div>
     <div className="gnz-toolbar"><select className="gnz-select" value={filter} onChange={(e) => setFilter(e.target.value)}><option value="all">Tous les statuts</option>{Object.entries(LABELS).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></div>
-    <article className="gnz-card"><div className="gnz-table-wrap gnz-table-wrap--capped"><table className="gnz-table"><thead><tr><th>Destinataire</th><th>Objet</th><th>Prestataire</th><th>Statut</th><th>Envoyé</th><th>Délivré</th><th>Erreur</th></tr></thead><tbody>{loading ? <tr><td colSpan="7"><div className="gnz-empty-state">Chargement…</div></td></tr> : visible.length ? visible.map((row) => <tr key={row.id}><td><strong>{row.recipient}</strong></td><td>{row.subject}</td><td>{row.provider}</td><td><span className={`gnz-status ${row.status}`}>{LABELS[row.status] || row.status}</span></td><td>{fmtDate(row.sent_at || row.created_at)}</td><td>{fmtDate(row.delivered_at)}</td><td>{row.error_message || "—"}</td></tr>) : <tr><td colSpan="7"><div className="gnz-empty-state">Aucun email enregistré. Le prochain envoi apparaîtra ici une fois la capture activée.</div></td></tr>}</tbody></table></div></article>
+    {compact ? <AdminMobileCards label="Journal des e-mails" loading={loading} empty={error ? "Données indisponibles pour le moment." : "Aucun e-mail enregistré."} entries={visible.map((row) => ({ id:row.id, title:row.subject || "E-mail GaspardNZ", caption:fmtDate(row.sent_at || row.created_at), status:LABELS[row.status] || row.status, statusClass:row.status, fields:[["Destinataire",row.recipient],["Prestataire",row.provider],["Envoyé",row.sent_at && fmtDate(row.sent_at)],["Délivré",row.delivered_at && fmtDate(row.delivered_at)],["Erreur",row.error_message]] }))} /> : <article className="gnz-card"><div className="gnz-table-wrap gnz-table-wrap--capped"><table className="gnz-table"><thead><tr><th>Destinataire</th><th>Objet</th><th>Prestataire</th><th>Statut</th><th>Envoyé</th><th>Délivré</th><th>Erreur</th></tr></thead><tbody>{loading ? <tr><td colSpan="7"><div className="gnz-empty-state">Chargement…</div></td></tr> : visible.length ? visible.map((row) => <tr key={row.id}><td><strong>{row.recipient}</strong></td><td>{row.subject}</td><td>{row.provider}</td><td><span className={`gnz-status ${row.status}`}>{LABELS[row.status] || row.status}</span></td><td>{fmtDate(row.sent_at || row.created_at)}</td><td>{fmtDate(row.delivered_at)}</td><td>{row.error_message || "—"}</td></tr>) : <tr><td colSpan="7"><div className="gnz-empty-state">Aucun email enregistré. Le prochain envoi apparaîtra ici une fois la capture activée.</div></td></tr>}</tbody></table></div></article>}
   </div>;
 }

@@ -1,3 +1,4 @@
+import AdminMobileCards, { focusAdminRecord, useAdminCompact } from "./AdminMobileCards.jsx";
 import BookingMailStatus from "./BookingMailStatus.jsx";
 import { recordOriginLabel } from "../../../shared/request-origin.js";
 import { useEffect, useMemo, useState } from "react";
@@ -30,6 +31,7 @@ const ApplicationDetails = ({ metadata }) => (
 const AdminCRM = ({ user }) => {
   // Écriture sur `leads` et `crm_notes` réservée à admin+ par RLS
   // (rbac_restrictive_policies) : en dessous, la fiche reste consultable.
+  const compact = useAdminCompact();
   const canEdit = hasPermission("admin", user?.role || user?.permission);
   const [leads, setLeads] = useState([]);
   const [search, setSearch] = useState("");
@@ -89,6 +91,12 @@ const AdminCRM = ({ user }) => {
     const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = `gaspardnz-crm-${new Date().toISOString().slice(0,10)}.csv`; a.click(); URL.revokeObjectURL(url);
   };
 
+  const closeMobile = () => {
+    const id = selected?.id;
+    setSelected(null);
+    requestAnimationFrame(() => focusAdminRecord(id));
+  };
+
   return (
     <div>
       <div className="gnz-page-heading"><div><h1>CRM</h1><p>Chaque demande réelle du site devient un prospect exploitable ici.</p></div><div className="gnz-page-actions"><button className="gnz-secondary-button" onClick={exportCsv}>Exporter CSV</button><button className="gnz-secondary-button" onClick={load}>Actualiser</button></div></div>
@@ -105,14 +113,15 @@ const AdminCRM = ({ user }) => {
       <div className="gnz-toolbar"><input className="gnz-input" placeholder="Rechercher nom, email, téléphone…" value={search} onChange={(e) => setSearch(e.target.value)} /><select className="gnz-select" value={status} onChange={(e) => setStatus(e.target.value)}><option value="active">Hors archives</option><option value="all">Tous les statuts</option>{STATUS.map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></div>
 
       <div className="gnz-split">
-        <article className="gnz-card">
+        {compact ? (!selected && <AdminMobileCards label="Liste du CRM" loading={loading} empty={error ? "Données indisponibles pour le moment." : "Aucun prospect ne correspond à ce filtre."} entries={leads.map((lead) => ({ id:lead.id, title:lead.full_name || "Identité à compléter", caption:requestTypeLabel(lead.request_type, lead.metadata), status:statusLabel(lead.status), statusClass:lead.status, fields:[["Source",recordOriginLabel(lead) || lead.source || lead.channel || "Non précisée"],["Téléphone",lead.phone],["E-mail",lead.email],["Créé",fmtDate(lead.created_at)]], onOpen:() => { selectLead(lead); requestAnimationFrame(() => document.getElementById("gnz-mobile-crm-editor-title")?.focus()); } }))} />) : <article className="gnz-card">
           <div className="gnz-table-wrap gnz-table-wrap--capped"><table className="gnz-table"><thead><tr><th>Prospect</th><th>Besoin</th><th>Source</th><th>Statut</th><th>Valeur</th><th>Créé</th></tr></thead><tbody>
             {loading ? <tr><td colSpan="6"><div className="gnz-empty-state">Chargement…</div></td></tr> : leads.length ? leads.map((lead) => <tr key={lead.id} onClick={() => selectLead(lead)} style={{ cursor: "pointer" }}><td><strong>{lead.full_name || "Identité à compléter"}</strong><span className="gnz-table-sub">{lead.email || lead.phone || "Coordonnée manquante"}</span></td><td>{requestTypeLabel(lead.request_type, lead.metadata)}</td><td>{recordOriginLabel(lead) || lead.source || lead.channel || "Non précisée"}</td><td><span className={`gnz-status ${lead.status}`}>{statusLabel(lead.status)}</span></td><td>{lead.estimated_value ? `${Number(lead.estimated_value).toLocaleString("fr-FR")} €` : "—"}</td><td>{fmtDate(lead.created_at)}</td></tr>) : <tr><td colSpan="6"><div className="gnz-empty-state">Aucun prospect ne correspond à ce filtre.</div></td></tr>}
           </tbody></table></div>
-        </article>
+        </article>}
 
-        <aside className="gnz-card gnz-editor">
-          <header className="gnz-card-header"><div className="gnz-card-title"><strong>{selected ? selected.full_name || "Prospect" : "Fiche prospect"}</strong><span>{selected ? `Créé ${fmtDate(selected.created_at)}` : "Sélectionnez une ligne du CRM"}</span></div></header>
+        {(!compact || selected) && <aside className="gnz-card gnz-editor gnz-mobile-editor">
+          {compact && <button type="button" className="gnz-secondary-button gnz-editor-back" onClick={closeMobile}>‹ Retour au CRM</button>}
+          <header className="gnz-card-header"><div className="gnz-card-title"><strong id="gnz-mobile-crm-editor-title" tabIndex={compact ? -1 : undefined}>{selected ? selected.full_name || "Prospect" : "Fiche prospect"}</strong><span>{selected ? `Créé ${fmtDate(selected.created_at)}` : "Sélectionnez une ligne du CRM"}</span></div></header>
           <div className="gnz-card-body">{selected ? <fieldset disabled={!canEdit} className="gnz-readonly-fieldset"><div className="gnz-editor-grid">
             {!canEdit && <div className="gnz-muted" style={{ fontSize: 11 }}>Lecture seule : seuls les administrateurs peuvent modifier un prospect.</div>}
             <div className="gnz-identity-card" style={{ display: "grid", gap: 6, padding: 12, border: "1px solid rgba(255,255,255,.08)", borderRadius: 10, background: "rgba(255,255,255,.02)" }}>
@@ -146,7 +155,7 @@ const AdminCRM = ({ user }) => {
             <label className="gnz-field">Ajouter une note<textarea className="gnz-textarea" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Compte rendu d'appel, demande particulière…" /></label>
             <button className="gnz-primary-button" onClick={addNote} disabled={!note.trim() || noteSaving}>{noteSaving ? "Ajout…" : "Ajouter la note"}</button>
           </div></fieldset> : <div className="gnz-empty-state">Cliquez sur un prospect pour modifier son dossier.</div>}</div>
-        </aside>
+        </aside>}
       </div>
       {toast && <div className="gnz-toast">{toast}</div>}
     </div>
