@@ -43,6 +43,14 @@ export default function AdminBookings({ user }) {
       const [bookings, integrations] = await Promise.allSettled([listBookings(), quiet ? Promise.resolve(null) : getIntegrationSettings()]);
       if (bookings.status === "rejected") throw bookings.reason;
       setRows(bookings.value);
+      // Reconcile the live server status without replacing a note or date being edited.
+      setSelected((draft) => {
+        if (!draft) return draft;
+        const live = bookings.value.find((row) => row.id === draft.id);
+        if (!live || (Date.parse(draft.updated_at) || 0) > (Date.parse(live.updated_at) || 0)) return draft;
+        if (live.status === draft.status && live.updated_at === draft.updated_at) return draft;
+        return { ...draft, status: live.status, updated_at: live.updated_at };
+      });
       setUpdatedAt(new Date());
       if (integrations.status === "fulfilled" && integrations.value) {
         setIntegration(integrations.value.find((item) => item.provider === "calendly") || null);

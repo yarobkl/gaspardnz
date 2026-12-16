@@ -52,3 +52,25 @@ it("sur ordinateur le tableau reste en place", async () => {
   expect(await within(screen.getByRole("table")).findByText("Prospect de démonstration")).toBeTruthy();
   expect(screen.queryByRole("group",{name:"Liste des réservations"})).toBeNull();
 });
+
+it("actualise une fiche mobile ouverte sans écraser une note en cours de saisie", async () => {
+  compact();
+  const { listBookings } = await import("../../src/services/adminData.js");
+  const { act } = await import("@testing-library/react");
+  const initial = { id:"r2", provider:"site", status:"requested", starts_at:"2031-02-02T10:00:00Z", notes:"Note enregistrée", leads:{ full_name:"Demande ouverte", email:"contact@example.test" } };
+  listBookings.mockResolvedValueOnce([initial]).mockResolvedValueOnce([{ ...initial, status:"confirmed", updated_at:"2026-12-16T10:30:00Z" }]);
+  vi.useFakeTimers();
+  try {
+    const view = render(<AdminBookings user={{role:"owner"}} />);
+    await act(async () => {});
+    const row = screen.getByText("Demande ouverte").closest("details");
+    row.open = true;
+    fireEvent.click(within(row).getByRole("button",{name:"Ouvrir la fiche"}));
+    fireEvent.change(screen.getByLabelText("Notes"), {target:{value:"Brouillon non enregistré"}});
+    expect(screen.getByLabelText("Statut")).toHaveValue("requested");
+    await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
+    expect(screen.getByLabelText("Statut")).toHaveValue("confirmed");
+    expect(screen.getByLabelText("Notes")).toHaveValue("Brouillon non enregistré");
+    view.unmount();
+  } finally { vi.useRealTimers(); }
+});
