@@ -8,7 +8,7 @@ vi.mock("../../src/services/supabaseClient.js", () => ({
   supabase: { auth: { getSession: async () => ({ data: { session: { access_token: "test-token" } } }) } },
 }));
 vi.mock("../../src/services/adminData.js", () => ({
-  listBookings: vi.fn(async () => [{ id, provider: "gaspardnz", status: "requested", starts_at: "2026-12-15T12:00:00Z", title: "Demande Démo" }]),
+  listBookings: vi.fn(async () => [{ id, provider: "gaspardnz", status: "requested", starts_at: "2031-12-15T12:00:00Z", title: "Demande Démo", leads: { email: "demo@example.test" } }]),
   getIntegrationSettings: vi.fn(async () => []),
   getBookingById: vi.fn(),
   updateBooking: vi.fn(),

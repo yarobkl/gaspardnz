@@ -23,6 +23,7 @@ export function createFakeSupabaseTables(initial = {}) {
     const filters = [];
     let single = false;
     let selectStr = "*";
+    let range = null;
 
     const matches = (row) => filters.every(([col, val, compare = (a, b) => a === b]) => compare(row[col], val));
 
@@ -69,13 +70,16 @@ export function createFakeSupabaseTables(initial = {}) {
         state[table] = rows.filter((r) => !matches(r));
         return { data: null, error: null };
       }
-      const filtered = embed(rows.filter(matches));
+      const found = rows.filter(matches);
+      const filtered = embed(range ? found.slice(range[0], range[1] + 1) : found);
       return single ? { data: filtered[0] || null, error: null } : { data: filtered, error: null };
     };
 
     const api = {
       select(str) { selectStr = str || "*"; return api; },
       order() { return api; },
+      range(from, to) { range = [from, to]; return api; },
+      not(col, op, val) { if (op === "is") filters.push([col, val, (a, b) => (a ?? null) !== b]); return api; },
       gte(col, val) { filters.push([col, val, (a, b) => a != null && a >= b]); return api; },
       lt(col, val) { filters.push([col, val, (a, b) => a != null && a < b]); return api; },
       is(col, val) { filters.push([col, val, (a, b) => (a ?? null) === b]); return api; },

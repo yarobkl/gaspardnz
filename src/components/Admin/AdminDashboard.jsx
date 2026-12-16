@@ -78,6 +78,7 @@ const integrationLabel = (provider) => ({
 
 const AdminDashboard = ({ onNavigate }) => {
   const [priorities, setPriorities] = useState(null);
+  const [prioritiesUpdatedAt, setPrioritiesUpdatedAt] = useState(null);
   const [bookingActivity, setBookingActivity] = useState(null);
   const [bookingActivityFailed, setBookingActivityFailed] = useState(false);
   const [showStats, setShowStats] = useState(false);
@@ -116,18 +117,30 @@ const AdminDashboard = ({ onNavigate }) => {
   useEffect(() => {
     let active = true;
     let timer;
+    let fetching = false;
+    let queued = false;
     const fetchPriorities = () => {
-      getAdminPriorities().then((result) => { if (active) setPriorities(result); })
-        .catch(() => { if (active) setPriorities({}); });
+      if (!active || document.hidden) return;
+      if (fetching) { queued = true; return; }
+      fetching = true;
+      return getAdminPriorities().then((result) => { if (active) { setPriorities(result); if (Object.values(result).some((value) => value != null)) setPrioritiesUpdatedAt(new Date()); } })
+        .catch(() => { if (active) setPriorities({}); })
+        .finally(() => { fetching = false; if (queued) { queued = false; fetchPriorities(); } });
+    };
+    const refresh = () => {
+      if (!active || document.hidden) return;
+      fetchPriorities();
       listRecentBookingActivity().then((rows) => { if (active) { setBookingActivity(rows.map(bookingActivityItem)); setBookingActivityFailed(false); } })
         .catch(() => { if (active) setBookingActivityFailed(true); });
     };
-    fetchPriorities();
+    refresh();
+    const interval = setInterval(refresh, 30000);
+    window.addEventListener("focus", refresh);
     const unsubscribe = subscribeDashboard(() => {
       clearTimeout(timer);
-      timer = setTimeout(fetchPriorities, 300);
+      timer = setTimeout(refresh, 300);
     }, "gnz-admin-priorities");
-    return () => { active = false; clearTimeout(timer); unsubscribe(); };
+    return () => { active = false; clearTimeout(timer); clearInterval(interval); window.removeEventListener("focus", refresh); unsubscribe(); };
   }, []);
   const priorityValue = (key) => priorities?.[key] == null ? "—" : fmt.format(priorities[key]);
 
@@ -145,7 +158,7 @@ const AdminDashboard = ({ onNavigate }) => {
           <p>Les demandes et rendez-vous à traiter en premier.</p>
         </div>
         <div className="gnz-page-actions">
-          <button className="gnz-secondary-button" onClick={() => { if (showStats) load(); getAdminPriorities().then(setPriorities).catch(() => setPriorities({})); listRecentBookingActivity().then((rows) => { setBookingActivity(rows.map(bookingActivityItem)); setBookingActivityFailed(false); }).catch(() => setBookingActivityFailed(true)); }}>Actualiser</button>
+          <button className="gnz-secondary-button" onClick={() => { if (showStats) load(); getAdminPriorities().then((result) => { setPriorities(result); if (Object.values(result).some((value) => value != null)) setPrioritiesUpdatedAt(new Date()); }).catch(() => setPriorities({})); listRecentBookingActivity().then((rows) => { setBookingActivity(rows.map(bookingActivityItem)); setBookingActivityFailed(false); }).catch(() => setBookingActivityFailed(true)); }}>Actualiser</button>
         </div>
       </div>
 
@@ -155,10 +168,12 @@ const AdminDashboard = ({ onNavigate }) => {
         <h2 id="gnz-priorities" style={{ margin: "8px 0 12px" }}>À traiter en priorité</h2>
         <div className="gnz-kpi-grid" aria-busy={!priorities}>
           <Kpi label="Nouvelles demandes" value={priorityValue("requests")} sub="Prospects pas encore traités" onClick={() => onNavigate?.("crm")} />
-          <Kpi label="Rendez-vous à confirmer" value={priorityValue("pending")} sub="Demandes à venir, ou à planifier" onClick={() => onNavigate?.("bookings")} />
+          <Kpi label="Rendez-vous à confirmer" value={priorityValue("pending")} sub="Demandes identifiables avec un créneau à venir" onClick={() => onNavigate?.("bookings")} />
           <Kpi label="Prochains rendez-vous" value={priorityValue("upcoming")} sub="Confirmés dans les 7 prochains jours" onClick={() => onNavigate?.("bookings")} />
           <Kpi label="Mails en échec" value={priorityValue("failed")} sub="Échecs et rejets non archivés, 7 derniers jours" onClick={() => onNavigate?.("emails")} />
         </div>
+        <p className="gnz-muted">{prioritiesUpdatedAt ? `Actualisé à ${prioritiesUpdatedAt.toLocaleTimeString("fr-FR", { timeZone:"Europe/Paris", hour:"2-digit", minute:"2-digit", second:"2-digit" })} · vérification toutes les 30 s.` : "En attente d’une actualisation."}</p>
+        <Kpi label="Audience du jour" value={priorityValue("audience")} sub="Navigateurs distincts mesurés depuis minuit, heure de Paris. Les visites restent un compteur séparé." onClick={() => onNavigate?.("analytics")} />
         {priorities && Object.values(priorities).some((value) => value == null) && <p className="gnz-muted">Certains indicateurs sont indisponibles pour le moment.</p>}
         {priorities && Object.keys(priorities).length === 0 && <p className="gnz-muted">Les indicateurs sont indisponibles pour le moment.</p>}
       </section>
@@ -198,7 +213,7 @@ const AdminDashboard = ({ onNavigate }) => {
         {loading && !data && <p className="gnz-muted">Chargement des statistiques…</p>}
       <section className="gnz-kpi-grid" aria-label="Indicateurs principaux">
         <Kpi label="Visiteurs uniques" value={fmt.format(k.visitors || 0)} trend={changes.visitors} sub="Visiteurs identifiés sur la période" onClick={() => onNavigate?.("analytics")} />
-        <Kpi label="Demandes reçues" value={fmt.format(k.leads || 0)} trend={changes.leads} sub="Prospects réellement créés dans le CRM" onClick={() => onNavigate?.("crm")} />
+        <Kpi label="Demandes reçues" value={fmt.format(k.leads || 0)} trend={changes.leads} sub="Fiches enregistrées dans le CRM" onClick={() => onNavigate?.("crm")} />
         <Kpi label="Réservations confirmées" value={fmt.format(k.confirmed_bookings || 0)} trend={changes.confirmed_bookings} sub="Rendez-vous au statut confirmé" onClick={() => onNavigate?.("bookings")} />
         <Kpi label="Conversion site" value={`${Number(k.site_conversion_rate || 0).toFixed(2)}%`} trend={null} sub="Visiteurs convertis en prospects" onClick={() => onNavigate?.("analytics")} />
       </section>

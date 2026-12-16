@@ -61,7 +61,7 @@ describe("fiches en lecture seule selon le rôle", () => {
   it("Réservations : un éditeur consulte sans pouvoir modifier", async () => {
     const user = userEvent.setup();
     render(<AdminBookings user={{ role: "editor" }} />);
-    await user.selectOptions(screen.getByLabelText("Période des rendez-vous"), "all");
+    await user.selectOptions(screen.getByLabelText("Période des rendez-vous"), "review");
     await user.click(await screen.findByText("Nadia Traoré"));
     expect(screen.getByLabelText("Statut")).toBeDisabled();
     expect(screen.getByLabelText("Début")).toBeDisabled();

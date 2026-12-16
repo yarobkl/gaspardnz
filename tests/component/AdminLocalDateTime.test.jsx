@@ -13,7 +13,7 @@ afterAll(() => { if (previousTZ === undefined) delete process.env.TZ; else proce
 const BOOKING = {
   id: "b1", lead_id: null, provider: "site", status: "confirmed", title: "Essayage",
   starts_at: "2026-09-27T18:45:00.000Z", ends_at: "2026-09-27T19:45:00.000Z", notes: "", source: "site",
-  metadata: { invitee_name: "Aïcha Benali" }, created_at: "2026-09-20T10:00:00.000Z",
+  metadata: { invitee_name: "Aïcha Benali", invitee_email: "aicha@example.test" }, created_at: "2026-09-20T10:00:00.000Z",
 };
 const PROMO = {
   id: "p1", title: "-15% mariage", subtitle: "", description: "", image_url: "", cta_label: "Découvrir", cta_url: "",

@@ -17,9 +17,9 @@ export function bookingActivityItem(row) {
   return {
     id,
     label: statuses[row.status] || "Rendez-vous",
-    name: row.leads?.full_name || row.metadata?.invitee_name || "Nom non renseigné",
-    email: row.leads?.email || row.metadata?.invitee_email || null,
-    phone: row.leads?.phone || null,
+    name: row.leads?.full_name || row.customers?.full_name || row.metadata?.invitee_name || "Nom non renseigné",
+    email: row.leads?.email || row.customers?.email || row.metadata?.invitee_email || null,
+    phone: row.leads?.phone || row.customers?.phone || row.metadata?.invitee_phone || null,
     start: row.starts_at || null,
     changed: row.updated_at || row.created_at || null,
     href: id ? `/admin/bookings?booking=${encodeURIComponent(id)}` : null,

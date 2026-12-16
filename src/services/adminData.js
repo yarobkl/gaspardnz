@@ -1,4 +1,5 @@
 import { supabase } from "./supabaseClient.js";
+import { classifyBooking, summarizeBookings } from "./adminBookingFacts.js";
 
 const nowIso = () => new Date().toISOString();
 
@@ -26,7 +27,7 @@ export async function getDashboardData(days = 7) {
   const period = buildPeriod(days);
   const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
 
-  const [currentRpc, previousRpc, trafficRpc, leads, activity, integrations, activeVisitors] = await Promise.all([
+  const [currentRpc, previousRpc, trafficRpc, leads, activity, integrations, activeVisitors, bookingRows] = await Promise.all([
     supabase.rpc("dashboard_kpis", { p_from: period.from, p_to: period.to }),
     supabase.rpc("dashboard_kpis", { p_from: period.previousFrom, p_to: period.previousTo }),
     supabase.rpc("traffic_sources", { p_from: period.from, p_to: period.to }),
@@ -34,13 +35,14 @@ export async function getDashboardData(days = 7) {
     supabase.from("activity_log").select("id,event_type,entity_type,entity_id,title,description,actor_email,created_at").order("created_at", { ascending: false }).limit(10),
     supabase.from("integration_settings").select("provider,status,account_label,property_id,stream_id,site_url,last_sync_at,last_error,metadata").order("provider"),
     supabase.from("visitors").select("id", { count: "exact", head: true }).gte("last_seen_at", fiveMinutesAgo),
+    listAdminBookingFacts({ from: period.previousFrom, to: period.to }),
   ]);
 
   const firstError = [currentRpc, previousRpc, trafficRpc, leads, activity, integrations, activeVisitors].find((r) => r?.error)?.error;
   if (firstError) throw firstError;
 
-  const current = currentRpc.data || {};
-  const previous = previousRpc.data || {};
+  const current = { ...currentRpc.data, confirmed_bookings: summarizeBookings(bookingRows.filter((row) => Date.parse(row.created_at) >= Date.parse(period.from))).confirmed };
+  const previous = { ...previousRpc.data, confirmed_bookings: summarizeBookings(bookingRows.filter((row) => Date.parse(row.created_at) < Date.parse(period.from))).confirmed };
   const compareKeys = ["visitors", "sessions", "leads", "confirmed_bookings", "customers", "revenue", "whatsapp_clicks"];
   const changes = Object.fromEntries(compareKeys.map((key) => [key, percentChange(current[key], previous[key])]));
 
@@ -105,14 +107,28 @@ export async function addLeadNote(leadId, body) {
   return data;
 }
 
-const bookingDetailColumns = "id,lead_id,customer_id,provider,external_id,status,starts_at,ends_at,title,notes,source,metadata,created_at,updated_at,leads(full_name,email,phone)";
+const bookingDetailColumns = "id,lead_id,customer_id,provider,external_id,status,starts_at,ends_at,title,notes,source,metadata,created_at,updated_at,leads(full_name,email,phone,metadata),customers(full_name,email,phone)";
+const bookingFactColumns = "id,lead_id,customer_id,provider,external_id,status,starts_at,metadata,created_at,leads(email,phone,metadata),customers(email,phone)";
+
+export async function listAdminBookingFacts({ client = supabase, from, to, detail = false, recentFirst = false, actionableLimit = 0 } = {}) {
+  const rows = [];
+  const pageSize = 250;
+  for (let offset = 0; ; offset += pageSize) {
+    let query = client.from("bookings").select(detail ? bookingDetailColumns : bookingFactColumns);
+    if (actionableLimit) query = query.not("starts_at", "is", null);
+    if (recentFirst) query = query.order("updated_at", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false });
+    if (from) query = query.gte("created_at", from);
+    if (to) query = query.lt("created_at", to);
+    const { data, error } = await query.order("id").range(offset, offset + pageSize - 1);
+    if (error) throw error;
+    rows.push(...(actionableLimit ? (data || []).filter((row) => classifyBooking(row) === "booking") : data || []));
+    if (actionableLimit && rows.length >= actionableLimit) return rows.slice(0, actionableLimit);
+    if ((data || []).length < pageSize) return rows;
+  }
+}
 
 export async function listRecentBookingActivity(limit = 6) {
-  const { data, error } = await supabase.from("bookings").select(bookingDetailColumns)
-    .or("metadata->>internal_test.is.null,metadata->>internal_test.neq.true")
-    .order("updated_at", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }).limit(limit);
-  if (error) throw error;
-  return data || [];
+  return listAdminBookingFacts({ detail: true, recentFirst: true, actionableLimit: limit });
 }
 
 export async function getBookingById(id) {
@@ -121,17 +137,9 @@ export async function getBookingById(id) {
   return data || null;
 }
 
-export async function listBookings(limit = 100) {
-  const now = new Date().toISOString();
-  const query = () => supabase.from("bookings").select(bookingDetailColumns);
-  const groups = await Promise.all([
-    query().gte("starts_at", now).order("starts_at", { ascending: true }).limit(limit),
-    query().lt("starts_at", now).order("starts_at", { ascending: false }).limit(limit),
-    query().is("starts_at", null).order("created_at", { ascending: false }).limit(limit),
-  ]);
-  const failed = groups.find(({ error }) => error);
-  if (failed) throw failed.error;
-  return groups.flatMap(({ data }) => data || []).filter((row) => row.metadata?.internal_test !== true);
+export async function listBookings() {
+  const rows = await listAdminBookingFacts({ detail: true });
+  return rows.filter((row) => classifyBooking(row) !== "test");
 }
 
 export async function updateBooking(id, patch) {
