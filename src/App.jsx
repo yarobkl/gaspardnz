@@ -19,6 +19,7 @@ import { getConsentPreferences, subscribeToConsentChanges } from "./services/con
 import { retryQueuedPartnerApplications } from "./services/partnerApplication.js";
 import NavMobile from "./components/NavMobile.jsx";
 import HeroMobile from "./components/HeroMobile.jsx";
+import EditorialLooks from "./components/EditorialLooks.jsx";
 import useCompactMobile from "./hooks/useCompactMobile.js";
 import MobileHomeCompact from "./components/MobileHomeCompact.jsx";
 import CommunityWhatsAppLink from "./components/CommunityWhatsAppLink.jsx";
@@ -344,7 +345,8 @@ export default function App() {
             }}>
             <ErrorBoundary lang={lang}>
 
-            <HeroMobile onScrollDown={() => isCompactMobile ? document.getElementById("gnz-mobile-home")?.scrollIntoView({ behavior: "smooth", block: "start" }) : scrollTo(heritageRef)} />
+            <HeroMobile onScrollDown={() => { const editorial = document.getElementById("gnz-editorial-looks"); if (editorial) editorial.scrollIntoView({ behavior: "smooth", block: "start" }); else if (isCompactMobile) document.getElementById("gnz-mobile-home")?.scrollIntoView({ behavior: "smooth", block: "start" }); else scrollTo(heritageRef); }} />
+            <EditorialLooks onExplore={() => openMobileSection("gallery", galleryRef)} />
             {isCompactMobile ? (
               <>
                 <MobileHomeCompact activeSection={mobileSection} onSelect={handleMobileSectionSelect} />
