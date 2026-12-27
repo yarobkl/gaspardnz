@@ -5,6 +5,8 @@ const VISITOR_KEY = "gnz_vid_v2";
 const SESSION_KEY = "gnz_sid_v2";
 const SESSION_STARTED_KEY = "gnz_sid_started_v2";
 const ATTRIBUTION_KEY = "gnz_attribution_v2";
+// Legacy identifier: removed on consent withdrawal, never used to create reservations.
+const LEGACY_BOOKING_SENT_KEY = "gnz_booking_intents_v2";
 const SESSION_TTL = 30 * 60 * 1000;
 
 const safeStorage = (storage, method, ...args) => {
@@ -150,5 +152,5 @@ export function initializeSupabaseTracking() {
 export function clearSupabaseTrackingData() {
   if (typeof window === "undefined") return;
   [VISITOR_KEY, ATTRIBUTION_KEY].forEach((key) => safeStorage(localStorage, "removeItem", key));
-  [SESSION_KEY, SESSION_STARTED_KEY, BOOKING_SENT_KEY].forEach((key) => safeStorage(sessionStorage, "removeItem", key));
+  [SESSION_KEY, SESSION_STARTED_KEY, LEGACY_BOOKING_SENT_KEY].forEach((key) => safeStorage(sessionStorage, "removeItem", key));
 }
