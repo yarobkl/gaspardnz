@@ -18,7 +18,7 @@ export async function notifyPublishedNews(articleId) {
   const token = data?.session?.access_token;
   if (!token) throw new Error("Session administrateur expirée");
 
-  const created = await authorizedPost("/api/admin-notifications", { source_news_id: articleId }, token);
+  const created = await authorizedPost("/api/notifications/admin-notifications", { source_news_id: articleId }, token);
   const id = created.campaign?.id;
   if (!id) throw new Error("Campagne de notification introuvable");
   if (created.campaign?.status === "sent") return { sent: 0, alreadySent: true };

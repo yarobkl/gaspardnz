@@ -58,6 +58,7 @@ export default function AdminContent({ user }) {
         if (scheduled && Number.isFinite(scheduled.getTime()) && scheduled.getTime() > Date.now()) {
           row.published = false; row.published_at = null;
         } else if (row.published && !row.published_at) row.published_at = new Date().toISOString();
+        else if (!row.published_at) row.published_at = null;
       }
       const wasPublished = tab === "news" && rows.some(existing =>
         (row.id ? existing.id === row.id : existing.slug === row.slug) && existing.published);
