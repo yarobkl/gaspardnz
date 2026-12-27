@@ -1,3 +1,4 @@
+import PublicPageLinks from "./PublicPageLinks.jsx";
 import { motion } from "framer-motion";
 import { GOLD, SOCIAL_LINKS } from "../constants.js";
 import { useTr } from "../context.jsx";
@@ -36,15 +37,15 @@ const FooterMobile = ({ onFormules, onGalerie, onShowroom }) => {
               onTouchEnd={e => e.currentTarget.style.color = "rgba(245,240,232,0.7)"}
             >{label}</button>
           ))}
-          {/* Seule page interne sans aucun lien y menant depuis le site
-              (ni ici, ni ailleurs) : invisible pour les visiteurs et les
-              moteurs de recherche malgré son propre contenu SEO dédié. */}
-          <a href="/conseil-image-homme-paris"
+          {window.Capacitor?.isNativePlatform?.() && (
+            <a href="/conseil-image-homme-paris"
             style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "'Montserrat', sans-serif", fontSize: "11px", letterSpacing: "0.2em", color: "rgba(245,240,232,0.7)", textTransform: "uppercase", textDecoration: "none", padding: "12px 0", minHeight: "44px", minWidth: "44px", display: "inline-flex", alignItems: "center", transition: "color 0.3s" }}
             onTouchStart={e => e.currentTarget.style.color = GOLD}
             onTouchEnd={e => e.currentTarget.style.color = "rgba(245,240,232,0.7)"}
           >Conseil en image</a>
+          )}
         </nav>
+        {!window.Capacitor?.isNativePlatform?.() && <PublicPageLinks />}
 
         <a href="https://apps.apple.com/us/app/gaspardnz/id6829908641" target="_blank" rel="noopener noreferrer" style={{display:"block",maxWidth:320,margin:"0 auto 2rem",padding:"14px 18px",border:`1px solid ${GOLD}`,borderRadius:9,textAlign:"center",color:"#faf7f2",textDecoration:"none",fontFamily:"'Montserrat', sans-serif",fontSize:13}}>Télécharger sur l’App Store</a>
         {/* Social icons */}

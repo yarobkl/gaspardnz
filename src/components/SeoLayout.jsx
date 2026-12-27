@@ -1,3 +1,4 @@
+import PublicPageLinks from "./PublicPageLinks.jsx";
 import { CREAM } from "../constants.js";
 
 // Les 5 pages SEO (ImageConsultingSeoPage, MarriageSeoPage, ServicesRoutePage,
@@ -12,6 +13,7 @@ const SeoLayout = ({ children }) => (
   <main style={{ minHeight: "100vh", background: "#0a0602", color: CREAM }}>
     {children}
     <footer style={{ borderTop: "1px solid rgba(184,151,62,.15)", padding: "2.2rem 1.25rem" }}>
+      <PublicPageLinks />
       <div style={{ maxWidth: 1050, margin: "0 auto", display: "flex", justifyContent: "center", flexWrap: "wrap", gap: 22 }}>
         <a href="/mentions-legales.html" target="_blank" rel="noopener noreferrer" style={legalLink}>Mentions légales</a>
         <a href="/confidentialite.html" target="_blank" rel="noopener noreferrer" style={legalLink}>Confidentialité</a>

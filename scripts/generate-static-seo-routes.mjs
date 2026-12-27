@@ -1,6 +1,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { CDN_BASE, CALCOM_BOOKING_URL } from "../src/constants.js";
+
 const site = "https://gaspardnz.style";
 const dist = "dist";
 
@@ -101,8 +103,18 @@ const pages = {
 const escapeAttr = (value) => String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const replaceMeta = (html, selector, content) => html.replace(new RegExp(`(<meta ${selector} content=")[^"]*(" \\/>)`), `$1${escapeAttr(content)}$2`);
 const replaceAlternate = (html, hreflang, href) => html.replace(new RegExp(`(<link rel="alternate" hreflang="${hreflang}" href=")[^"]*(" \\/>)`), `$1${escapeAttr(href)}$2`);
-const nav = `<nav aria-label="Navigation GaspardNZ" style="display:flex;gap:18px;flex-wrap:wrap;margin-top:30px"><a href="/styliste-mariage-homme-paris">Styliste mariage homme Paris</a><a href="/conseil-image-homme-paris">Conseil en image homme Paris</a><a href="/services">Services</a><a href="/lookbook">Lookbook</a><a href="/galerie">Galerie</a><a href="/a-propos">À propos</a><a href="/contact">Contact</a></nav>`;
-const buildStaticMarkup = (page) => `<main style="min-height:100vh;background:#0a0602;color:#f5f0e8;padding:64px 20px;font-family:Arial,sans-serif"><h1 style="font-size:clamp(42px,7vw,84px);line-height:1;margin:18px 0 24px">${page.h1}</h1><p style="color:#b8973e;letter-spacing:.18em;text-transform:uppercase;font-size:12px">${page.eyebrow}</p><p style="max-width:780px;line-height:1.8;color:rgba(245,240,232,.78)">${page.intro}</p><section style="margin-top:44px;display:grid;gap:20px">${page.points.map(([title, text]) => `<article><h2 style="font-size:28px">${title}</h2><p style="line-height:1.75;color:rgba(245,240,232,.72)">${text}</p></article>`).join("")}</section>${nav}<p style="margin-top:34px"><a href="https://calendly.com/gaspardnz" data-track="booking_start">Prendre rendez-vous avec GaspardNZ</a></p></main>`;
+const nav = `<nav aria-label="Navigation GaspardNZ" style="display:flex;gap:18px;flex-wrap:wrap;margin-top:30px"><a href="/">Accueil</a><a href="/styliste-mariage-homme-paris">Styliste mariage homme Paris</a><a href="/conseil-image-homme-paris">Conseil en image homme Paris</a><a href="/services">Services</a><a href="/lookbook">Lookbook</a><a href="/galerie">Galerie</a><a href="/a-propos">À propos</a><a href="/videos">Vidéos</a><a href="/style-du-mois">Style du mois</a><a href="/actualites">Actualités</a><a href="/partenaires">Partenaires</a><a href="/contact">Contact</a></nav>`;
+const staticArticle = (title, body, extra = "") => `<article><h2>${escapeAttr(title)}</h2><p style="white-space:pre-line;line-height:1.75">${escapeAttr(body)}</p>${extra}</article>`;
+// Keep mutable editorial records out of the static fallback: hidden or expired
+// entries must never be exposed by a stale build. The interactive page uses the
+// published-only database-backed sections. Evergreen context is safe to index.
+const actualContent = {
+  "/actualites": () => staticArticle("Le journal de GaspardNZ", "Retrouvez les publications officielles en ouvrant les actualités. Pour prolonger une inspiration, explorez la galerie et le lookbook, puis préparez votre rendez-vous.", '<p><a href="/galerie">Galerie de looks</a> · <a href="/lookbook">Lookbook</a></p>'),
+  "/style-du-mois": () => staticArticle("Choisir une silhouette selon la saison", "Pour adapter une tenue, observez la matière, la coupe et l’équilibre des couleurs. Un costume formel, des chaussures assorties et des accessoires discrets constituent des points de repère à personnaliser.", '<p><a href="/conseil-image-homme-paris">Conseil en image</a></p>'),
+  "/partenaires": () => staticArticle("Collaboration événementielle", "Photographes, lieux de réception, décorateurs et autres professionnels peuvent découvrir les collaborations présentées par GaspardNZ et prendre contact pour échanger sur un projet.", '<p><a href="/contact">Contacter GaspardNZ</a></p>'),
+  "/videos": () => staticArticle("Looks demi-saison à Dakar", "Vidéo présentée dans les inspirations GaspardNZ.", `<video controls playsinline preload="none" style="width:100%;max-width:360px" aria-label="Looks demi-saison à Dakar" src="${CDN_BASE}/video/upload/Looks_demi-saison_ou_demi-_Dakar_arefgg.mp4"></video>`),
+};
+const buildStaticMarkup = (page, path) => `<main style="min-height:100vh;background:#0a0602;color:#f5f0e8;padding:64px 20px;font-family:Arial,sans-serif"><h1 style="font-size:clamp(42px,7vw,84px);line-height:1;margin:18px 0 24px">${page.h1}</h1><p style="color:#b8973e;letter-spacing:.18em;text-transform:uppercase;font-size:12px">${page.eyebrow}</p><p style="max-width:780px;line-height:1.8;color:rgba(245,240,232,.78)">${page.intro}</p><section style="margin-top:44px;display:grid;gap:20px">${page.points.map(([title, text]) => `<article><h2 style="font-size:28px">${title}</h2><p style="line-height:1.75;color:rgba(245,240,232,.72)">${text}</p></article>`).join("")}</section>${actualContent[path] ? `<section style="margin-top:44px">${actualContent[path]()}</section>` : ""}${nav}<p style="margin-top:34px"><a href="${CALCOM_BOOKING_URL}" data-track="booking_start">Prendre rendez-vous avec GaspardNZ</a></p></main>`;
 const buildSchema = (page, path) => {
   const graph = [];
   if (page.faq?.length) graph.push({ "@type": "FAQPage", mainEntity: page.faq.map(([name, text]) => ({ "@type": "Question", name, acceptedAnswer: { "@type": "Answer", text } })) });
@@ -124,7 +136,7 @@ for (const [path, page] of Object.entries(pages)) {
   html = replaceAlternate(html, "x-default", canonical);
   const schema = buildSchema(page, path);
   if (schema) html = html.replace("</head>", `${schema}\n</head>`);
-  html = html.replace(/<noscript>[\s\S]*?<\/noscript>/, `<noscript>${buildStaticMarkup(page)}</noscript>`);
+  html = html.replace(/<noscript>[\s\S]*?<\/noscript>/, `<noscript>${buildStaticMarkup(page, path)}</noscript>`);
   const outputPath = join(dist, path, "index.html");
   mkdirSync(dirname(outputPath), { recursive: true });
   writeFileSync(outputPath, html);

@@ -1,5 +1,13 @@
 import { CALCOM_BOOKING_URL, GOLD, CREAM } from "../constants.js";
 import SeoLayout from "./SeoLayout.jsx";
+import { lazy, Suspense } from "react";
+
+const CONTENT = {
+  "/actualites": lazy(() => import("./sections/ActualitesSection.jsx")),
+  "/videos": lazy(() => import("./sections/VideoSection.jsx")),
+  "/partenaires": lazy(() => import("./sections/PartnersSection.jsx")),
+  "/style-du-mois": lazy(() => import("./sections/StyleDuMoisSection.jsx")),
+};
 
 const ROUTES = {
   "/actualites": {
@@ -74,6 +82,7 @@ const button = {
 export default function SecondarySeoRoutePage() {
   const path = typeof window !== "undefined" ? window.location.pathname.replace(/\/$/, "") || "/" : "/";
   const page = ROUTES[path] || ROUTES["/actualites"];
+  const Content = CONTENT[path] || CONTENT["/actualites"];
 
   return (
     <SeoLayout>
@@ -94,6 +103,10 @@ export default function SecondarySeoRoutePage() {
         <h1 style={{ maxWidth: 900, fontFamily: "'Cormorant Garamond', serif", fontSize: "clamp(3rem,7vw,6rem)", fontWeight: 300, lineHeight: 1, margin: 0 }}>{page.title}</h1>
         <p style={{ maxWidth: 780, color: "rgba(245,240,232,.76)", fontFamily: "'Montserrat', sans-serif", fontSize: "clamp(.95rem,2vw,1.05rem)", lineHeight: 1.9, margin: "2rem 0 0" }}>{page.intro}</p>
       </section>
+
+      <Suspense fallback={<p role="status" style={{ textAlign: "center" }}>Chargement des contenus GaspardNZ…</p>}>
+        <Content publishedOnly />
+      </Suspense>
 
       <section style={{ maxWidth: 1050, margin: "0 auto", padding: "0 1.25rem 4rem", display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 16 }}>
         {page.blocks.map(([title, text], index) => (
@@ -116,13 +129,7 @@ export default function SecondarySeoRoutePage() {
         </div>
       </section>
 
-      <footer style={{ maxWidth: 1050, margin: "0 auto", padding: "2.5rem 1.25rem", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 16 }}>
-        <a href="/services" style={navLink}>Services</a>
-        <a href="/styliste-mariage-homme-paris" style={navLink}>Mariage</a>
-        <a href="/lookbook" style={navLink}>Lookbook</a>
-        <a href="/galerie" style={navLink}>Galerie</a>
-        <a href="/contact" style={navLink}>Contact</a>
-      </footer>
+
     </SeoLayout>
   );
 }

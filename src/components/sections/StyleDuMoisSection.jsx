@@ -25,12 +25,12 @@ const mapRemoteStyle = (row, lang, fallbackItem) => {
   };
 };
 
-const StyleDuMoisSection = ({ refEl }) => {
+const StyleDuMoisSection = ({ refEl, publishedOnly = false }) => {
   const t = useTr();
   const { lang } = useContext(LangCtx);
   const isCompactMobile = useCompactMobile();
   const settings = useSettings();
-  const fallback = useMemo(() => getStyleDuMois(lang), [lang]);
+  const fallback = useMemo(() => publishedOnly ? [] : getStyleDuMois(lang), [lang, publishedOnly]);
   const today = todayInParis();
   const { rows, source } = usePublicCollection("style_month", {
     fallback,

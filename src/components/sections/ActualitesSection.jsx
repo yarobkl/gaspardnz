@@ -122,10 +122,10 @@ const ActuCard = ({ item, isMobile = false }) => {
   );
 };
 
-const ActualitesSection = () => {
+const ActualitesSection = ({ publishedOnly = false } = {}) => {
   const t = useTr();
   const { lang } = useContext(LangCtx);
-  const fallback = useMemo(() => getActualites(lang), [lang]);
+  const fallback = useMemo(() => publishedOnly ? [] : getActualites(lang), [lang, publishedOnly]);
   const { rows, source } = usePublicCollection("news_posts", { fallback, filters: [{ type: "eq", column: "locale", value: lang }], orderBy: "published_at", ascending: false });
   const localeHasNothing = source === "supabase" && rows.length === 0 && lang !== "FR";
   // Aucun article publié dans la langue du visiteur (traduction pas encore
@@ -134,7 +134,7 @@ const ActualitesSection = () => {
   // compteur "01 / 00" sans la moindre actualité à montrer. On retombe sur
   // les articles français plutôt que sur une section cassée ou fantôme.
   const frFallback = usePublicCollection("news_posts", {
-    fallback: getActualites("FR"),
+    fallback: publishedOnly ? [] : getActualites("FR"),
     filters: [{ type: "eq", column: "locale", value: "FR" }],
     orderBy: "published_at", ascending: false,
     enabled: localeHasNothing,
@@ -157,6 +157,7 @@ const ActualitesSection = () => {
   const selectMobileNews = index => { if (index === activeIndex) return; setSlideDirection(index > activeIndex ? 1 : -1); setActiveIndex(index); };
   const handleDragEnd = (_, info) => { if (info.offset.x < -45 || info.velocity.x < -500) changeMobileNews(1); else if (info.offset.x > 45 || info.velocity.x > 500) changeMobileNews(-1); };
   const activeItem = actualites[activeIndex] || actualites[0];
+  if (publishedOnly && actualites.length === 0) return null;
 
   return (
     <section ref={ref} style={{ background: "#0a0602", padding: "4.5rem 0 5rem", overflow: "hidden", width: "100%", maxWidth: "100%" }}>

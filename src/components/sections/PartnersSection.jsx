@@ -58,7 +58,7 @@ const RECRUIT_COPY = {
   ZH: { title: "我们正在寻找合作伙伴", desc: "您从事这一行业吗？欢迎加入 GaspardNZ 合作网络。", btn: "成为合作伙伴" },
 };
 
-const PartnersSection = ({ refEl, compact = false, onShowAll }) => {
+const PartnersSection = ({ refEl, compact = false, onShowAll, publishedOnly = false }) => {
   const t = useTr();
   const { lang } = useContext(LangCtx);
   const ref = refEl || useRef(null);
@@ -67,7 +67,7 @@ const PartnersSection = ({ refEl, compact = false, onShowAll }) => {
   const [modalOpen, setModalOpen] = useState(false);
   const [applicationTrade, setApplicationTrade] = useState(null);
   const recruitCopy = RECRUIT_COPY[lang] || RECRUIT_COPY.FR;
-  const { rows, source } = usePublicCollection("partners", { fallback: PARTNERS_DATA });
+  const { rows, source } = usePublicCollection("partners", { fallback: publishedOnly ? [] : PARTNERS_DATA });
   const partners = useMemo(() => source === "supabase" ? rows.map(mapRemotePartner) : rows, [rows, source]);
   const compactCopy = COMPACT_COPY[lang] || COMPACT_COPY.FR;
 

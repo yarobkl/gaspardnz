@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { CALCOM_BOOKING_URL } from "../src/constants.js";
 import { existsSync, readFileSync } from "node:fs";
 
 const site = "https://gaspardnz.style";
@@ -36,7 +37,7 @@ for (const [route, title] of Object.entries(routes)) {
   assert.equal(html.includes("<h2"), true, `${route} is missing supporting static content`);
   assert.equal(html.includes('href="/services"'), true, `${route} is missing internal links`);
   assert.equal(html.includes('href="/conseil-image-homme-paris"'), true, `${route} is missing image-consulting internal link`);
-  assert.equal(html.includes("https://calendly.com/gaspardnz"), true, `${route} is missing booking CTA`);
+  assert.equal(html.includes(CALCOM_BOOKING_URL), true, `${route} is missing booking CTA`);
 
   if (route === "/styliste-mariage-homme-paris") {
     assert.equal(html.includes("Styliste mariage homme à Paris"), true, "marriage acquisition page is missing target H1");
@@ -51,3 +52,26 @@ for (const [route, title] of Object.entries(routes)) {
 }
 
 console.log(`Built SEO route validation passed (${Object.keys(routes).length} routes)`);
+
+const allPaths = ["/", ...Object.keys(routes)];
+for (const path of allPaths) {
+  const html = readFileSync(path === "/" ? "dist/index.html" : `dist${path}/index.html`, "utf8");
+  const fallback = html.match(/<noscript>[\s\S]*?<\/noscript>/)?.[0] || "";
+  for (const target of allPaths) assert.ok(fallback.includes(`href="${target}"`), `${path}: missing static link to ${target}`);
+}
+for (const [path, content] of Object.entries({
+  "/actualites": "Le journal de GaspardNZ",
+  "/style-du-mois": "Choisir une silhouette selon la saison",
+  "/partenaires": "Collaboration événementielle",
+  "/videos": "Looks_demi-saison_ou_demi-_Dakar_arefgg.mp4",
+})) {
+  const html = readFileSync(`dist${path}/index.html`, "utf8");
+  assert.ok(html.includes(content), `${path}: missing existing content`);
+}
+console.log("Internal static navigation (12×12) and secondary route content verified");
+
+// An unpublish action must not be bypassed by static editorial details.
+for (const path of ["/actualites", "/style-du-mois", "/partenaires"]) {
+  const html = readFileSync(`dist${path}/index.html`, "utf8");
+  assert.ok(!html.includes("Rencontre avec une légende") && !html.includes("Costume Terracotta"), `${path}: stale editorial data`);
+}
