@@ -1,0 +1,133 @@
+name: App Store — prepare approved draft 1.0.21
+on:
+  push:
+    branches: [codex/ios-v7-archive-only]
+    paths: [".github/workflows/ios-appstore-metadata-draft.yml"]
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      ASC_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_API_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Prepare exact authorized version metadata without submission
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet --disable-pip-version-check "PyJWT[crypto]>=2.9,<3"
+          python3 - <<'PY'
+          import base64,json,os,sys,urllib.parse,urllib.request,urllib.error,time,re
+          from pathlib import Path
+          KEY=os.environ.get("ASC_PRIVATE_KEY","")
+          if not KEY: raise SystemExit("ASC key missing.")
+          p=Path(os.environ["RUNNER_TEMP"])/"appstoreconnect"/"private_keys"/("AuthKey_"+os.environ["ASC_KEY_ID"]+".p8")
+          p.parent.mkdir(parents=True,exist_ok=True)
+          p.write_bytes(KEY.encode() if KEY.startswith("-----BEGIN PRIVATE KEY-----") else base64.b64decode("".join(KEY.split())))
+          p.chmod(0o600)
+          sys.path.insert(0,"ios/scripts")
+          from private_testflight_audience import APP_ID,BUNDLE,get_token,get,all_rows
+          VERSION="1.0.21"
+          PREVIOUS="1.0.20"
+          BUILD_NUMBER="194"
+          NOTES="Retrouvez les dernières collections et leurs photos dans vos notifications. Une galerie mieux organisée, vos inspirations accessibles et une navigation plus fluide. Envoyer une demande ou contacter GaspardNZ est maintenant plus simple."
+          TOKEN=get_token()
+          def rel(typ,id):return {"data":{"type":typ,"id":id}}
+          def obj(typ,id=None,attributes=None,relationships=None):
+              v={"type":typ}
+              if id:v["id"]=id
+              if attributes is not None:v["attributes"]=attributes
+              if relationships is not None:v["relationships"]=relationships
+              return {"data":v}
+          def write(method,path,payload):
+              # No automatic retry of any mutating operation; verify live state after a failure.
+              if method not in ("POST","PATCH") or not path.startswith("/v1/"):
+                  raise ValueError("Unexpected mutation.")
+              req=urllib.request.Request("https://api.appstoreconnect.apple.com"+path,
+                data=json.dumps(payload,ensure_ascii=False).encode(),method=method,
+                headers={"Authorization":"Bearer "+TOKEN,"Content-Type":"application/json","Accept":"application/json"})
+              try:
+                  with urllib.request.urlopen(req,timeout=60) as f:
+                      raw=f.read()
+                      print("STORE_MUTATION",method,path.split("/")[2],"HTTP",f.status,flush=True)
+                      return json.loads(raw) if raw else {}
+              except urllib.error.HTTPError as e:
+                  try:errors=json.loads(e.read()).get("errors",[])
+                  except Exception:errors=[]
+                  # Avoid leaking private metadata or submitted contact details in public CI logs.
+                  for item in errors[:10]:
+                      pointer=str(item.get("source",{}).get("pointer",""))[:160]
+                      code=str(item.get("code",""))[:160]
+                      title=str(item.get("title",""))[:160]
+                      title=re.sub(r"[^\s]+@[^\s]+","[redacted]",title)
+                      print("STORE_API_ERROR",e.code,code,title,pointer,flush=True)
+                  raise SystemExit("Apple mutation refused HTTP "+str(e.code)+". Verify live state; do not retry blindly.")
+          def get_state(v):
+              a=v.get("attributes",{})
+              return a.get("appVersionState") or a.get("appStoreVersionState") or a.get("appStoreState")
+          def rows(path):return all_rows(path,TOKEN)
+          def one(values,description):
+              if len(values)!=1:raise SystemExit("Expected one "+description+", got "+str(len(values)))
+              return values[0]
+          app=get("/v1/apps/"+APP_ID,TOKEN)["data"]
+          if app.get("id")!=APP_ID or app["attributes"].get("bundleId")!=BUNDLE:raise SystemExit("App mismatch.")
+          versions=rows("/v1/apps/"+APP_ID+"/appStoreVersions?"+urllib.parse.urlencode({"filter[platform]":"IOS","limit":200}))
+          previous=one([v for v in versions if v["attributes"].get("versionString")==PREVIOUS],"previous App Store version")
+          current=[v for v in versions if v["attributes"].get("versionString")==VERSION]
+          if len(current)>1:raise SystemExit("Ambiguous target App Store version.")
+          if current:
+              v=current[0]
+              state=get_state(v)
+              print("STORE_VERSION_EXISTING",v["id"],state,flush=True)
+              if state!='PREPARE_FOR_SUBMISSION':raise SystemExit('Existing target version is not an untouched draft; stop.')
+              if get('/v1/appStoreVersions/'+v['id']+'/relationships/build',TOKEN).get('data'):raise SystemExit('Existing draft already has a build; stop.')
+          else:
+              if get_state(previous) not in ("READY_FOR_SALE","READY_FOR_DISTRIBUTION"):
+                  raise SystemExit("Previous released version not verified.")
+              attrs={"platform":"IOS","versionString":VERSION,"releaseType":"AFTER_APPROVAL"}
+              copyright=previous["attributes"].get("copyright")
+              if copyright:attrs["copyright"]=copyright
+              v=write("POST","/v1/appStoreVersions",obj("appStoreVersions",attributes=attrs,relationships={"app":rel("apps",APP_ID)}))["data"]
+              print("STORE_VERSION_CREATED",v["id"],get_state(v),flush=True)
+          vid=v["id"]
+          if v["attributes"].get("releaseType")!="AFTER_APPROVAL":
+              write("PATCH","/v1/appStoreVersions/"+vid,obj("appStoreVersions",vid,attributes={"releaseType":"AFTER_APPROVAL"}))
+          v=get("/v1/appStoreVersions/"+vid,TOKEN)["data"]
+          if v["attributes"].get("versionString")!=VERSION or v["attributes"].get("releaseType")!="AFTER_APPROVAL":
+              raise SystemExit("Automatic release after approval not verified.")
+          print("STORE_RELEASE_MODE",vid,"AFTER_APPROVAL",flush=True)
+          # Preserve previous approved French metadata; update only the What's New text and fill missing mandatory fields from previous record.
+          old=one([r for r in rows("/v1/appStoreVersions/"+previous["id"]+"/appStoreVersionLocalizations?limit=200") if r["attributes"].get("locale")=="fr-FR"],"previous French localization")
+          newloc=[r for r in rows("/v1/appStoreVersions/"+vid+"/appStoreVersionLocalizations?limit=200") if r["attributes"].get("locale")=="fr-FR"]
+          fields=("description","keywords","marketingUrl","promotionalText","supportUrl")
+          if not newloc:
+              attrs={k:old["attributes"][k] for k in fields if old["attributes"].get(k)}
+              attrs.update({"locale":"fr-FR","whatsNew":NOTES})
+              loc=write("POST","/v1/appStoreVersionLocalizations",obj("appStoreVersionLocalizations",attributes=attrs,relationships={"appStoreVersion":rel("appStoreVersions",vid)}))["data"]
+          elif len(newloc)==1:
+              loc=newloc[0]
+              attrs={"whatsNew":NOTES}
+              for k in fields:
+                  if not loc["attributes"].get(k) and old["attributes"].get(k):attrs[k]=old["attributes"][k]
+              if loc["attributes"].get("whatsNew")!=NOTES or len(attrs)>1:
+                  write("PATCH","/v1/appStoreVersionLocalizations/"+loc["id"],obj("appStoreVersionLocalizations",loc["id"],attributes=attrs))
+          else:raise SystemExit("Ambiguous French localization.")
+          loc=get("/v1/appStoreVersionLocalizations/"+loc["id"],TOKEN)["data"]
+          if loc["attributes"].get("whatsNew")!=NOTES:raise SystemExit("What's New not verified.")
+          print("STORE_NOTES_VERIFIED","fr-FR",flush=True)
+          # Require the existing storefront screenshots to carry over. Do not invent artwork or change marketing metadata.
+          screens=rows("/v1/appStoreVersionLocalizations/"+loc["id"]+"/appScreenshotSets?limit=200")
+          screenshot_count=0
+          for group in screens:
+              shots=rows("/v1/appScreenshotSets/"+group["id"]+"/appScreenshots?limit=200")
+              screenshot_count+=len([shot for shot in shots if shot.get("attributes",{}).get("assetDeliveryState",{}).get("state") in ("COMPLETE","READY")])
+          print("STORE_SCREENSHOTS",screenshot_count,"sets="+str(len(screens)),flush=True)
+          if not screens or screenshot_count<1:raise SystemExit("App Store requires screenshot metadata; review before submission.")
+          print("STORE_DRAFT_READY",vid,"release=AFTER_APPROVAL","no attached build and no submission.",flush=True)
+          PY
