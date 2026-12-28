@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { NONBRAND_GUIDES } from "../src/data/nonbrandGuides.js";
 
 const routes = {
   "/styliste-mariage-homme-paris": `
@@ -34,12 +35,17 @@ const routes = {
 </section>`
 };
 
+const esc = value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+const staticGuide = route => {
+  const g = NONBRAND_GUIDES[route];
+  return `<section aria-labelledby="guides-title" style="margin-top:42px;max-width:900px"><h2 id="guides-title">${esc(g.heading)}</h2>${g.items.map(([title, copy]) => `<article><h3>${esc(title)}</h3><p style="line-height:1.8">${esc(copy)}</p></article>`).join("")}<p><a href="${esc(g.link)}">${esc(g.linkLabel)}</a></p></section>`;
+};
 for (const [route, block] of Object.entries(routes)) {
   const file = join("dist", route, "index.html");
   let html = readFileSync(file, "utf8");
   if (html.includes("data-gnz-acquisition-enriched")) continue;
   const marker = '<nav aria-label="Navigation GaspardNZ"';
-  html = html.replace(marker, `<div data-gnz-acquisition-enriched="1">${block}</div>${marker}`);
+  html = html.replace(marker, `<div data-gnz-acquisition-enriched="1">${block}${staticGuide(route)}</div>${marker}`);
   writeFileSync(file, html);
 }
 

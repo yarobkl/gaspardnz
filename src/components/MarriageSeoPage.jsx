@@ -1,5 +1,6 @@
 import { CALCOM_BOOKING_URL, WA_NUM, GOLD, CREAM } from "../constants.js";
 import SeoLayout from "./SeoLayout.jsx";
+import NonbrandGuide from "./NonbrandGuide.jsx";
 
 const waHref = `https://wa.me/${WA_NUM}?text=${encodeURIComponent("Bonjour Gaspard, je prépare un mariage et je souhaite être accompagné pour ma tenue et mon style.")}`;
 
@@ -56,6 +57,8 @@ export default function MarriageSeoPage() {
           <div style={{ display: "flex", flexWrap: "wrap", gap: 20, marginTop: 30 }}><a href="/lookbook" style={{ ...navStyle, color: "#1c1208" }}>Voir le lookbook</a><a href="/galerie" style={{ ...navStyle, color: "#1c1208" }}>Voir la galerie</a><a href="/services" style={{ ...navStyle, color: "#1c1208" }}>Tous les services</a></div>
         </div>
       </section>
+
+      <NonbrandGuide route="/styliste-mariage-homme-paris" />
 
       <section style={{ maxWidth: 980, margin: "0 auto", padding: "5rem 1.25rem" }}>
         <h2 style={{ fontFamily: "'Cormorant Garamond', serif", fontSize: "clamp(2.4rem,5.5vw,4.2rem)", fontWeight: 400, marginBottom: "2rem" }}>Questions fréquentes</h2>
