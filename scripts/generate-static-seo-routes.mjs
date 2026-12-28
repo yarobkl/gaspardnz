@@ -136,7 +136,9 @@ for (const [path, page] of Object.entries(pages)) {
   html = replaceAlternate(html, "x-default", canonical);
   const schema = buildSchema(page, path);
   if (schema) html = html.replace("</head>", `${schema}\n</head>`);
-  html = html.replace(/<noscript>[\s\S]*?<\/noscript>/, `<noscript>${buildStaticMarkup(page, path)}</noscript>`);
+  const fallbackPattern = /^[ \t]*<noscript>[\s\S]*?<\/noscript>/m;
+  if (!fallbackPattern.test(html)) throw new Error(`Missing actual noscript fallback: ${path}`);
+  html = html.replace(fallbackPattern, `    <noscript>${buildStaticMarkup(page, path)}</noscript>`);
   const outputPath = join(dist, path, "index.html");
   mkdirSync(dirname(outputPath), { recursive: true });
   writeFileSync(outputPath, html);

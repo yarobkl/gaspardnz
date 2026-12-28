@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
+import { NONBRAND_GUIDES } from "../src/data/nonbrandGuides.js";
 import { CALCOM_BOOKING_URL } from "../src/constants.js";
 import { existsSync, readFileSync } from "node:fs";
 
@@ -56,8 +58,19 @@ console.log(`Built SEO route validation passed (${Object.keys(routes).length} ro
 const allPaths = ["/", ...Object.keys(routes)];
 for (const path of allPaths) {
   const html = readFileSync(path === "/" ? "dist/index.html" : `dist${path}/index.html`, "utf8");
-  const fallback = html.match(/<noscript>[\s\S]*?<\/noscript>/)?.[0] || "";
-  for (const target of allPaths) assert.ok(fallback.includes(`href="${target}"`), `${path}: missing static link to ${target}`);
+  const doc = new JSDOM(html).window.document;
+  const fallback = doc.querySelector("noscript");
+  assert.ok(fallback, `${path}: fallback must be a real HTML element, not a comment`);
+  assert.ok(fallback.querySelector("h1"), `${path}: missing visible fallback heading`);
+  for (const target of allPaths) assert.ok(fallback.querySelector(`a[href="${target}"]`), `${path}: missing static link to ${target}`);
+  const guide = NONBRAND_GUIDES[path];
+  if (guide) {
+    assert.equal(fallback.querySelector("#guides-title")?.textContent, guide.heading);
+    for (const [title, copy] of guide.items) {
+      assert.ok(fallback.textContent.includes(title) && fallback.textContent.includes(copy), `${path}: guide content missing`);
+    }
+    assert.ok(fallback.querySelector(`a[href="${guide.link}"]`), `${path}: missing guide link`);
+  }
 }
 for (const [path, content] of Object.entries({
   "/actualites": "Le journal de GaspardNZ",
