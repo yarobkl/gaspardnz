@@ -1,0 +1,88 @@
+name: TestFlight — lecture seule disponibilité 193
+on:
+  push:
+    branches: [codex/ios-v7-archive-only]
+    paths: [".github/workflows/ios-testflight-receipt-readonly.yml"]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      ASC_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_API_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Read Apple build and existing beta availability (no mutation)
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet --disable-pip-version-check "PyJWT[crypto]>=2.9,<3"
+          python3 - <<'PY'
+          import base64, os, sys, urllib.parse
+          from pathlib import Path
+          key = os.environ.get("ASC_PRIVATE_KEY", "")
+          if not key:
+              raise SystemExit("ASC key missing.")
+          p = Path(os.environ["RUNNER_TEMP"])/"appstoreconnect"/"private_keys"/("AuthKey_"+os.environ["ASC_KEY_ID"]+".p8")
+          p.parent.mkdir(parents=True,exist_ok=True)
+          p.write_bytes(key.encode() if key.startswith("-----BEGIN PRIVATE KEY-----") else base64.b64decode("".join(key.split())))
+          p.chmod(0o600)
+          sys.path.insert(0,"ios/scripts")
+          from private_testflight_audience import APP_ID, check, get_token, get, all_rows
+          bid="45ef8fc4-e516-41c5-a51c-930b8432f26c"
+          approved=check()
+          token=get_token()
+          row=get("/v1/builds/"+bid,token)["data"]
+          a=row["attributes"]
+          print("READONLY_RECEIPT", "number="+str(a.get("version")), "audience="+str(a.get("buildAudienceType")), "processing="+str(a.get("processingState")), "expired="+str(a.get("expired")),flush=True)
+          if row.get("id")!=bid or a.get("version")!="193" or a.get("buildAudienceType")!="INTERNAL_ONLY" or a.get("processingState")!="VALID":
+              raise SystemExit("Expected private build not verified.")
+          pre=get("/v1/builds/"+bid+"/preReleaseVersion",token)["data"]
+          if pre["attributes"]["version"]!="1.0.21":
+              raise SystemExit("Version mismatch.")
+          detail=None
+          probes=[
+            ("direct beta detail","/v1/builds/"+bid+"/buildBetaDetail",False),
+            ("list beta details","/v1/buildBetaDetails?"+urllib.parse.urlencode({"filter[build]":bid,"limit":10}),True),
+            ("build include beta detail","/v1/builds/"+bid+"?include=buildBetaDetail",False),
+          ]
+          for label,url,islist in probes:
+              try:
+                  result=get(url,token)
+                  if label.startswith("build include"):
+                      details=[r for r in result.get("included",[]) if r.get("type")=="buildBetaDetails"]
+                  elif islist:
+                      details=result.get("data") or []
+                  else:
+                      details=[result["data"]]
+                  if len(details)==1 and details[0]["attributes"].get("internalBuildState"):
+                      detail=details[0]["attributes"]
+                      print("READONLY_BETA_STATE",detail["internalBuildState"],"using",label,flush=True)
+                      break
+                  print("No beta detail in",label,flush=True)
+              except (ValueError,KeyError) as e:
+                  print(label,"unavailable:",str(e),flush=True)
+          groups=all_rows("/v1/apps/"+APP_ID+"/betaGroups?limit=200",token)
+          mapped=0
+          unverified=0
+          safe=0
+          for group in groups:
+              if not group.get("attributes",{}).get("isInternalGroup"):continue
+              gid=urllib.parse.quote(group["id"],safe="")
+              members=all_rows("/v1/betaGroups/"+gid+"/betaTesters?limit=200",token)
+              if not members or not all(m.get("id") in approved for m in members):continue
+              safe+=1
+              try:
+                  ids=all_rows("/v1/betaGroups/"+gid+"/relationships/builds?limit=200",token)
+                  if any(r.get("id")==bid for r in ids):mapped+=1
+              except ValueError as e:
+                  unverified+=1
+                  print("Read-only group-build relation unavailable:",str(e),flush=True)
+          print("READONLY_GROUPS", "approved_groups="+str(safe),"build_mapped="+str(mapped),"relationships_unverified="+str(unverified),flush=True)
+          print("READONLY_END no upload, no invitation, no group edit.",flush=True)
+          PY
