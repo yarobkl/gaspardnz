@@ -60,6 +60,7 @@ async function loadRemoteSettings(base) {
   return {
     ...base,
     siteTitle: brand.name || base.siteTitle,
+    appHomePhotos: map.app_home_photos || null,
     maisonAddress: brand.city ? `${brand.city}, France` : base.maisonAddress,
     whatsappNumber: normalizeWhatsapp(contact.whatsapp, base.whatsappNumber),
     calendlyUrl: contact.calendly || base.calendlyUrl,
@@ -133,6 +134,9 @@ const scheduleRefresh = () => {
 
 const startSubscription = () => {
   refresh();
+  window.addEventListener("online", scheduleRefresh);
+  window.addEventListener("focus", scheduleRefresh);
+  document.addEventListener("visibilitychange", scheduleRefresh);
   localUnsubscribe = subscribeToSettingsChanges((newSettings) => notify(newSettings));
   channel = supabase
     // Un simple suffixe pour distinguer les canaux, pas un identifiant :
@@ -149,6 +153,9 @@ const startSubscription = () => {
 
 const stopSubscription = () => {
   clearTimeout(refreshTimer);
+  window.removeEventListener("online", scheduleRefresh);
+  window.removeEventListener("focus", scheduleRefresh);
+  document.removeEventListener("visibilitychange", scheduleRefresh);
   localUnsubscribe?.();
   localUnsubscribe = null;
   if (channel) { supabase.removeChannel(channel); channel = null; }

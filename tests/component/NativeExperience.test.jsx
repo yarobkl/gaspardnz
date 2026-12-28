@@ -146,7 +146,7 @@ describe("GaspardNZ native iOS experience", () => {
   it("shows the authentic uploaded portrait and the five navigation tabs", async () => {
     render(<Harness />);
     expect(screen.getByRole("img", { name: "Portrait de GaspardNZ" }))
-      .toHaveAttribute("src", "/images/Photo%20application%20.JPG");
+      .toHaveAttribute("src", "/images/home-photo-gaspardnz.webp");
     const tabs = within(navigation()).getAllByRole("button");
     expect(tabs).toHaveLength(5);
     expect(tabs.map((tab) => tab.textContent)).toEqual(["Accueil", "Services", "Galerie", "Actualités", "Plus"]);
@@ -361,5 +361,38 @@ describe("GaspardNZ native iOS experience", () => {
     expect(document.querySelectorAll("#gnz-native-main > .gnz-native-page")).toHaveLength(1);
     expect(screen.queryByTestId("gallery")).not.toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Parler de ce projet" })).toBeInTheDocument();
+  });
+});
+
+it("masque la barre UIKit durant la demande, puis la restaure",async()=>{
+ const postMessage=vi.fn();
+ vi.spyOn(Capacitor,"getPlatform").mockReturnValue("ios");
+ vi.spyOn(Capacitor,"isNativePlatform").mockReturnValue(true);
+ window.webkit={messageHandlers:{gnzNativeTabs:{postMessage}}};
+ try {
+  render(<Harness/>);
+  fireEvent.click(screen.getByRole("button",{name:"Parler à Gaspard"}));
+  expect(await screen.findByRole("dialog",{name:"Contact CRM"})).toBeInTheDocument();
+  expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({selected:"home",visible:false}));
+  fireEvent.click(screen.getByRole("button",{name:"Fermer le contact"}));
+  expect(postMessage).toHaveBeenLastCalledWith(expect.objectContaining({selected:"home",visible:true}));
+ } finally {delete window.webkit;vi.restoreAllMocks();}
+});
+
+describe("native App Store review link", () => {
+  it("remains accessible to all iOS users and opens the fixed App Store review link, never a custom prompt", async () => {
+    const postMessage = vi.fn();
+    vi.spyOn(Capacitor, "getPlatform").mockReturnValue("ios");
+    vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+    window.webkit = { messageHandlers: { gnzNativeReview: { postMessage } } };
+    try {
+      render(<Harness />);
+      openTab("Plus");
+      const link = screen.getByRole("link", { name: /Noter l.application/i });
+      expect(link).toHaveAttribute("href", "https://apps.apple.com/app/id6829908641?action=write-review");
+      expect(postMessage).not.toHaveBeenCalled();
+      fireEvent.click(link);
+      expect(postMessage).toHaveBeenCalledExactlyOnceWith({ action: "manual" });
+    } finally { delete window.webkit; vi.restoreAllMocks(); }
   });
 });

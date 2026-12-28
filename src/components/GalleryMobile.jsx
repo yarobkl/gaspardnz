@@ -6,6 +6,8 @@ import { LangCtx, useTr } from "../context.jsx";
 import { getGallerySpots } from "../data/galleryData.js";
 import useCompactMobile from "../hooks/useCompactMobile.js";
 import { usePublicCollection } from "../hooks/usePublicCollection.js";
+import { newestPublishedAlbum, newestGalleryPhotos } from "../data/editorialAlbum.js";
+import EditorialAlbumSlider from "./EditorialAlbumSlider.jsx";
 import { useSettings } from "../hooks/useSettings.js";
 import { getWhatsappUrl } from "../utils/whatsappUtil.js";
 import { nativeFeedback } from "../utils/nativeHaptics.js";
@@ -72,6 +74,12 @@ export default function GalleryMobile({ refEl, native = false, onContact, onView
     orderBy: "sort_order",
   });
 
+  const { rows: editorialRows } = usePublicCollection("news_posts", {
+    fallback: [], filters: [{type:"eq",column:"locale",value:lang}],
+    orderBy:"published_at", ascending:false, enabled:native,
+  });
+  const featuredEditorial = newestPublishedAlbum(editorialRows);
+
   // Réutilise uniquement les clients VIP déjà PUBLIÉS dans l'administration.
   // Aucun duplicata d'image ni copie vers un nouvel album : le masquage d'un
   // client se répercute automatiquement sur la galerie grâce à la requête RLS
@@ -115,7 +123,7 @@ export default function GalleryMobile({ refEl, native = false, onContact, onView
         }];
       });
     });
-    return [...galleryPhotos, ...customerPhotos];
+    return newestGalleryPhotos([...galleryPhotos, ...customerPhotos]);
   }, [rows, fallback, spots, native, vipClients]);
 
   const [expanded, setExpanded] = useState(false);
@@ -294,6 +302,7 @@ export default function GalleryMobile({ refEl, native = false, onContact, onView
           >{label}</button>
         ))}
       </div>
+      {featuredEditorial && (category === "all" || category === "looks") && <EditorialAlbumSlider item={featuredEditorial} lang={lang} />}
       {visibleItems.length > 0
         ? <div className="gnz-native-gallery-grid">
             {visibleItems.map((item, index) => (

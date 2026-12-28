@@ -18,6 +18,7 @@ const COPY = {
     invalidProject: "Choisissez un projet et précisez votre demande si vous sélectionnez « Autre ».",
     phoneHint: "Saisissez votre numéro local. L’indicatif du pays sélectionné sera ajouté automatiquement.",
     intro: "Laissez vos coordonnées pour que Gaspard puisse vous recontacter, puis poursuivez sur WhatsApp.",
+    nativeIntro: "Présentez votre projet et laissez vos coordonnées. Gaspard vous recontactera au sujet de votre demande.",
     notice: "En continuant, vous transmettez vos coordonnées et votre projet à GaspardNZ pour être recontacté au sujet de votre projet.",
     privacy: "Confidentialité", continue: "Envoyer ma demande", saving: "Envoi…", successTitle: "Merci pour votre message", success: "Votre demande a bien été reçue. Nous reviendrons vers vous dans les meilleurs délais.", close: "Fermer",
     error: "Vos coordonnées n’ont pas pu être enregistrées. Réessayez : votre saisie est conservée.",
@@ -30,6 +31,7 @@ const COPY = {
     invalidProject: "Choose a project and describe your request if you select Other.",
     phoneHint: "Enter your local number. The selected country’s calling code will be added automatically.",
     intro: "Leave your contact details so Gaspard can get back to you, then continue on WhatsApp.",
+    nativeIntro: "Tell us about your project and leave your contact details. Gaspard will get back to you about your request.",
     notice: "By continuing, you share your contact details and project with GaspardNZ to be contacted about your project.",
     privacy: "Privacy", continue: "Send my request", saving: "Sending…", successTitle: "Thank you for your message", success: "Your request has been received. We will get back to you as soon as possible.", close: "Close",
     error: "We could not save your contact details. Please try again; your entries have been kept.",
@@ -42,6 +44,7 @@ const COPY = {
     invalidProject: "Elija un proyecto y describa su solicitud si selecciona Otro.",
     phoneHint: "Introduzca su número local. Se añadirá automáticamente el prefijo del país seleccionado.",
     intro: "Deja tus datos para que Gaspard pueda contactarte y continúa por WhatsApp.",
+    nativeIntro: "Cuéntanos tu proyecto y deja tus datos. Gaspard se pondrá en contacto contigo.",
     notice: "Al continuar, facilitas tus datos de contacto y tu proyecto a GaspardNZ para que te contacte sobre tu proyecto.",
     privacy: "Privacidad", continue: "Enviar solicitud", saving: "Enviando…", successTitle: "Gracias por su mensaje", success: "Hemos recibido su solicitud. Nos pondremos en contacto con usted lo antes posible.", close: "Cerrar",
     error: "No hemos podido guardar tus datos. Inténtalo de nuevo; se conserva lo que has escrito.",
@@ -54,6 +57,7 @@ const COPY = {
     invalidProject: "请选择项目；选择其他时请说明您的需求。",
     phoneHint: "请输入本地号码，系统将自动添加所选国家的区号。",
     intro: "留下联系方式，方便 Gaspard 联系您，然后通过 WhatsApp 继续交流。",
+    nativeIntro: "请说明您的需求并留下联系方式，Gaspard 会就您的咨询与您联系。",
     notice: "继续即表示您将联系方式和项目提供给 GaspardNZ，以便就您的项目与您联系。",
     privacy: "隐私政策", continue: "提交咨询", saving: "正在发送…", successTitle: "感谢您的留言", success: "我们已收到您的请求，会尽快与您联系。", close: "关闭",
     error: "无法保存您的联系方式。请重试，已保留您填写的内容。",
@@ -89,6 +93,22 @@ export default function WhatsappContactModal({ isOpen, onClose, whatsappNumber, 
   const [submitted, setSubmitted] = useState(false);
   const busy = useRef(false);
   const focusTrapRef = useFocusTrap(isOpen);
+  const backdropRef = useRef(null);
+  useEffect(() => {
+    if (!native || !isOpen) return;
+    const viewport = window.visualViewport;
+    const update = () => {
+      const el = backdropRef.current;
+      if (!el) return;
+      el.style.setProperty("--gnz-contact-vh", `${viewport?.height || window.innerHeight}px`);
+      el.style.setProperty("--gnz-contact-top", `${viewport?.offsetTop || 0}px`);
+    };
+    update();
+    viewport?.addEventListener("resize", update);
+    viewport?.addEventListener("scroll", update);
+    window.addEventListener("resize", update);
+    return () => { viewport?.removeEventListener("resize", update); viewport?.removeEventListener("scroll", update); window.removeEventListener("resize", update); };
+  }, [isOpen, native]);
   const close = () => { if (!busy.current) { setFallbackUrl(""); onClose(); } };
   useEscapeKey(isOpen, close);
 
@@ -128,7 +148,7 @@ export default function WhatsappContactModal({ isOpen, onClose, whatsappNumber, 
   if (!isOpen) return null;
   return (
     <Portal>
-      <div className={`gnz-contact-backdrop${native ? " gnz-contact-native-backdrop" : ""}`} onClick={close} style={{ position: "fixed", inset: 0, zIndex: 750, background: "rgba(0,0,0,.92)", display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "3.5rem 1rem 1rem", overflowY: "auto" }}>
+      <div ref={backdropRef} className={`gnz-contact-backdrop${native ? " gnz-contact-native-backdrop" : ""}`} onClick={close} style={{ position: "fixed", inset: 0, zIndex: 750, background: "rgba(0,0,0,.92)", display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "3.5rem 1rem 1rem", overflowY: "auto" }}>
         <div className={`gnz-contact-dialog${native ? " gnz-contact-native" : ""}`} ref={focusTrapRef} role="dialog" aria-modal="true" aria-labelledby="whatsapp-contact-title" aria-busy={saving} onClick={e => e.stopPropagation()} style={{ width: "100%", maxWidth: 480, background: "#0a0602", color: CREAM, borderTop: `2px solid ${GOLD}`, padding: "1.8rem", boxSizing: "border-box", fontFamily: "'Montserrat',sans-serif" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
             <div>
@@ -137,7 +157,7 @@ export default function WhatsappContactModal({ isOpen, onClose, whatsappNumber, 
             <button type="button" aria-label={copy.close} disabled={saving} onClick={close} style={{ color: CREAM, background: "none", border: 0, fontSize: 24, minWidth: 44, minHeight: 44, cursor: "pointer" }}>×</button>
           </div>
             {submitted ? <div role="status" style={{ display: "grid", gap: "1rem", padding: "1rem 0 1.5rem" }}><h3 style={{ fontFamily: "'Bebas Neue',sans-serif", fontSize: 28, fontWeight: 400, margin: 0 }}>{copy.successTitle}</h3><p style={{ fontSize: 14, lineHeight: 1.7, margin: 0 }}>{copy.success}</p><button type="button" onClick={onClose} style={primaryStyle}>{copy.close}</button></div> : <form onSubmit={submit} style={{ display: "grid", gap: "1.2rem" }}>
-              <p style={{ fontSize: 13, lineHeight: 1.7, margin: 0 }}>{copy.intro}</p>
+              <p style={{ fontSize: 13, lineHeight: 1.7, margin: 0 }}>{native ? copy.nativeIntro : copy.intro}</p>
               <label style={labelStyle} htmlFor="whatsapp-first-name">{copy.firstName}
                 <input id="whatsapp-first-name" name="given-name" autoComplete="given-name" required maxLength={80} value={firstName} onChange={e => setFirstName(e.target.value)} disabled={saving} style={inputStyle} />
               </label>

@@ -143,3 +143,18 @@ describe("Actualités iOS — maquette magazine avec les données existantes", (
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
+
+it("garde la demande visible dans un pied fixe en dehors de la zone de lecture et signale l'ouverture",()=>{
+ const change=vi.fn(),contact=vi.fn();
+ const {unmount}=render(<LangCtx.Provider value={{lang:"FR",setLang:()=>{}}}><NativeNews onContact={contact} onViewerVisibilityChange={change}/></LangCtx.Provider>);
+ fireEvent.click(within(recent()).getByRole("button",{name:"Nouvelle tenue GaspardNZ"}));
+ const reader=screen.getByRole("dialog",{name:"Nouvelle tenue GaspardNZ"});
+ const action=within(reader).getByRole("button",{name:/Échanger sur ce style/});
+ expect(action.closest(".gnz-native-news-reader-footer")).not.toBeNull();
+ expect(action.closest(".gnz-native-news-reader-scroll")).toBeNull();
+ expect(change).toHaveBeenLastCalledWith(true);
+ fireEvent.click(action);
+ expect(change).toHaveBeenLastCalledWith(false);
+ expect(contact).toHaveBeenCalledWith("image_consulting","Nouvelle tenue GaspardNZ");
+ unmount();
+});

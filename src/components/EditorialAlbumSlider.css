@@ -1,0 +1,20 @@
+.gnz-look-album{background:#f5f0e8;color:#1c1208;margin:0 0 18px;overflow:hidden;border:1px solid #d5c8b3;border-radius:12px}
+.gnz-look-album-head{padding:17px 17px 12px}
+.gnz-look-album-head>span{display:block;color:#816021;font:600 10px Montserrat,sans-serif;letter-spacing:.14em;text-transform:uppercase}
+.gnz-look-album-head h2{margin:5px 0 0;font:400 29px/1.1 'Cormorant Garamond',Georgia,serif}
+.gnz-look-album-rail{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;touch-action:pan-x pan-y;scrollbar-width:none;background:#d7c8b7}
+.gnz-look-album-rail::-webkit-scrollbar{display:none}
+.gnz-look-album-page{flex:0 0 100%;width:100%;aspect-ratio:4/5;scroll-snap-align:start;scroll-snap-stop:always;display:grid;grid-template-rows:minmax(0,1fr);place-items:center;min-height:0;overflow:hidden}
+.gnz-look-album-page img{display:block;width:100%;height:100%;min-height:0;max-height:100%;object-fit:contain;object-position:center;user-select:none;-webkit-user-drag:none}
+.gnz-look-album-controls{display:flex;align-items:center;justify-content:space-between;padding:4px 10px;gap:7px;min-height:54px}
+.gnz-look-album-controls>button{width:44px;height:44px;border:1px solid #d5c8b3;background:transparent;color:#1c1208;border-radius:50%;font-size:26px;line-height:1;cursor:pointer}
+.gnz-look-album-controls>button:disabled{opacity:.3;cursor:default}
+.gnz-look-album-count{font:500 11px Montserrat,sans-serif;color:#675544;white-space:nowrap}
+.gnz-look-album-dots{display:flex;gap:1px}
+.gnz-look-album-dots button{width:34px;height:44px;background:transparent;border:0;padding:0;display:grid;place-items:center}
+.gnz-look-album-dots button span{width:6px;height:6px;border-radius:8px;background:#b9a990;transition:width .2s}
+.gnz-look-album-dots button[aria-current="true"] span{width:20px;background:#816021}
+.gnz-look-album.compact{margin:0;border:0;border-radius:0}
+.gnz-look-album.compact .gnz-look-album-head{display:none}
+
+.gnz-look-album:not(.compact) .gnz-look-album-page{aspect-ratio:1/1}

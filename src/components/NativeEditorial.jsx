@@ -3,13 +3,15 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { nativeFeedback } from "../utils/nativeHaptics.js";
 import { LangCtx } from "../context.jsx";
 import { getActualites } from "../data/actualitesData.js";
+import { previewEditorialFirst, isEditorialAlbum } from "../data/editorialAlbum.js";
+import EditorialAlbumSlider from "./EditorialAlbumSlider.jsx";
 import { usePublicCollection } from "../hooks/usePublicCollection.js";
 
 const readingMinutes = text => Math.max(1, Math.ceil(String(text || "").trim().split(/\s+/).filter(Boolean).length / 200));
 const readingLabel = (text, lang) => `${readingMinutes(text)} ${lang === "FR" ? "min de lecture" : lang === "EN" ? "min read" : lang === "ES" ? "min de lectura" : "分钟阅读"}`;
 const mediaUrl = value => /^(https?:|data:|blob:)/i.test(value || "") ? value : `${import.meta.env.BASE_URL}${String(value || "").replace(/^\/+/, "")}`;
 
-export function NativeNews({ initialId = null, onInitialArticleOpened, onContact }) {
+export function NativeNews({ initialId = null, onInitialArticleOpened, onContact, onViewerVisibilityChange }) {
   const { lang } = useContext(LangCtx);
   const [index, setIndex] = useState(0);
   const [direction, setDirection] = useState(1);
@@ -20,6 +22,11 @@ export function NativeNews({ initialId = null, onInitialArticleOpened, onContact
   const reduceMotion = useReducedMotion();
   const [article, setArticle] = useState(null);
   const [photoIndex, setPhotoIndex] = useState(0);
+  const readerOpen = Boolean(article);
+  useEffect(() => {
+    onViewerVisibilityChange?.(readerOpen);
+    return () => { if (readerOpen) onViewerVisibilityChange?.(false); };
+  }, [readerOpen, onViewerVisibilityChange]);
   const fallback = useMemo(() => getActualites(lang), [lang]);
   const { rows, source } = usePublicCollection("news_posts", {
     fallback, filters: [{ type: "eq", column: "locale", value: lang }],
@@ -38,8 +45,8 @@ export function NativeNews({ initialId = null, onInitialArticleOpened, onContact
       coverFocus: /^center\s+(?:[0-9]{1,2}|100)%$/.test(String(row.metadata?.cover_focus || ""))
         ? row.metadata.cover_focus : "center 25%",
     })) : [];
-    return source === "supabase" ? remoteItems : fallback;
-  }, [source, rows, fallback]);
+    return previewEditorialFirst(source === "supabase" ? remoteItems : fallback, lang);
+  }, [source, rows, fallback, lang]);
   const featured = items.filter(item => item.photos?.length);
   const active = featured.length ? featured[((index % featured.length) + featured.length) % featured.length] : null;
   const visibleRecent = showAll ? items : items.slice(0, 4);
@@ -179,13 +186,15 @@ export function NativeNews({ initialId = null, onInitialArticleOpened, onContact
     </div>}
     {article && <div className="gnz-native-news-reader" role="dialog" aria-modal="true" aria-label={article.title}>
       <div className="gnz-native-news-reader-card" data-no-tab-swipe>
+        <div className="gnz-native-news-reader-scroll">
         <button type="button" className="gnz-native-news-reader-close" onClick={() => setArticle(null)} aria-label="Fermer">×</button>
-        {article.photos?.length > 0 && <div className="gnz-native-news-reader-media"><img src={mediaUrl(article.photos[photoIndex])} alt={article.title} />{article.photos.length > 1 && <><button type="button" onClick={() => setPhotoIndex((photoIndex - 1 + article.photos.length) % article.photos.length)} aria-label="Photo précédente">‹</button><button type="button" onClick={() => setPhotoIndex((photoIndex + 1) % article.photos.length)} aria-label="Photo suivante">›</button><div className="gnz-native-news-reader-dots">{article.photos.map((_, i) => <span key={i} className={i === photoIndex ? "active" : ""} />)}</div></>}</div>}
+        {isEditorialAlbum(article) ? <EditorialAlbumSlider item={article} lang={lang} compact /> : article.photos?.length > 0 && <div className="gnz-native-news-reader-media"><img src={mediaUrl(article.photos[photoIndex])} alt={article.title} />{article.photos.length > 1 && <><button type="button" onClick={() => setPhotoIndex((photoIndex - 1 + article.photos.length) % article.photos.length)} aria-label="Photo précédente">‹</button><button type="button" onClick={() => setPhotoIndex((photoIndex + 1) % article.photos.length)} aria-label="Photo suivante">›</button><div className="gnz-native-news-reader-dots">{article.photos.map((_, i) => <span key={i} className={i === photoIndex ? "active" : ""} />)}</div></>}</div>}
         <div className="gnz-native-news-reader-copy"><span>{[article.tag, article.date, readingLabel(article.text, lang)].filter(Boolean).join(" · ")}</span><h2>{article.title}</h2>{String(article.text || "").split(/\n\s*\n/).filter(Boolean).map((paragraph, i) => <p key={i}>{paragraph}</p>)}
-          {onContact && <button type="button" className="gnz-native-news-reader-contact" onClick={() => requestArticle(article)}>
-            {lang === "FR" ? "Échanger sur ce style" : lang === "EN" ? "Discuss this style" : lang === "ES" ? "Hablar de este estilo" : "咨询此造型"} <span aria-hidden="true">→</span>
-          </button>}
         </div>
+        </div>
+        {onContact && <footer className="gnz-native-news-reader-footer"><button type="button" className="gnz-native-news-reader-contact" onClick={() => requestArticle(article)}>
+            {lang === "FR" ? "Échanger sur ce style" : lang === "EN" ? "Discuss this style" : lang === "ES" ? "Hablar de este estilo" : "咨询此造型"} <span aria-hidden="true">→</span>
+          </button></footer>}
       </div>
     </div>}
   </div>;

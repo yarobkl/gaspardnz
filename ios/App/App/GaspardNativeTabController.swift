@@ -1,6 +1,7 @@
 import UIKit
 import WebKit
 import Capacitor
+import StoreKit
 
 // Keep the dedicated NativeExperience navigation and its existing five routes.
 // Only the navigation chrome is supplied by UIKit.
@@ -56,6 +57,16 @@ private final class WeakBookingMessageHandler: NSObject, WKScriptMessageHandler 
     }
 }
 
+private final class WeakReviewMessageHandler: NSObject, WKScriptMessageHandler {
+    weak var owner: GaspardNativeTabController?
+
+    init(owner: GaspardNativeTabController) { self.owner = owner }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        owner?.handleReviewMessage(message)
+    }
+}
+
 final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecognizerDelegate {
     // Keep the iOS glass materials without UITabBar's oversized tab gesture.
     // Five fixed hit targets sit above a real, sliding glass selection lens.
@@ -87,6 +98,9 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
         )
         webView?.configuration.userContentController.add(
             WeakBookingMessageHandler(owner: self), name: "gnzBookingReminders"
+        )
+        webView?.configuration.userContentController.add(
+            WeakReviewMessageHandler(owner: self), name: "gnzNativeReview"
         )
     }
 
@@ -137,6 +151,49 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
             let status = await GNZAppointmentReminders.shared.receiveCalBooking(body)
             let js = "window.dispatchEvent(new CustomEvent('gnz:appointment-reminder-result', {detail: {status: '\(status)'}}))"
             self?.webView?.evaluateJavaScript(js, completionHandler: nil)
+        }
+    }
+
+    fileprivate func handleReviewMessage(_ message: WKScriptMessage) {
+        // Fixed actions and fixed App Store URL: an embedded third-party page
+        // cannot trigger this bridge or provide a destination.
+        guard message.name == "gnzNativeReview", message.frameInfo.isMainFrame,
+              message.frameInfo.securityOrigin.host.lowercased() == "localhost",
+              let body = message.body as? [String: Any],
+              let action = body["action"] as? String else { return }
+        Task { @MainActor [weak self] in
+            guard let self, let scene = self.viewIfLoaded?.window?.windowScene,
+                  scene.activationState == .foregroundActive,
+                  UIApplication.shared.applicationState == .active else { return }
+            let cooldownKey = "gnz.review.lastAttempt.v1"
+            if action == "manual" {
+                // Explicit choice always opens the listing; never call the
+                // discretionary StoreKit prompt in response to a button tap.
+                guard let url = URL(string: "https://apps.apple.com/app/id6829908641?action=write-review") else { return }
+                UIApplication.shared.open(url) { opened in
+                    if opened { UserDefaults.standard.set(Date(), forKey: cooldownKey) }
+                }
+                return
+            }
+            guard action == "auto", self.webAppReady,
+                  self.presentedViewController == nil,
+                  self.launchArtworkOverlay == nil,
+                  scene.activationState == .foregroundActive else { return }
+            // StoreKit can decline a request. Remember the attempt rather than
+            // pretending to know whether it displayed a prompt or got a review.
+            let now = Date()
+            if let last = UserDefaults.standard.object(forKey: cooldownKey) as? Date,
+               now.timeIntervalSince(last) < 180 * 24 * 60 * 60 { return }
+            UserDefaults.standard.set(now, forKey: cooldownKey)
+            #if compiler(>=6.0)
+            if #available(iOS 18.0, *) {
+                AppStore.requestReview(in: scene)
+            } else {
+                SKStoreReviewController.requestReview(in: scene)
+            }
+            #else
+            SKStoreReviewController.requestReview(in: scene)
+            #endif
         }
     }
 

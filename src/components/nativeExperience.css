@@ -807,3 +807,22 @@ html.gnz-system-tabs .gnz-native-hero-content{
   animation:none;
   touch-action:none;
 }
+
+/* Full-screen article reader: the reading area alone scrolls. A stable CTA
+   remains visible above the safe area, independent of article length. */
+.gnz-native-news-reader-card{
+  display:flex;flex-direction:column;overflow:hidden;padding:0;
+  height:100dvh;max-height:100dvh;min-height:0;
+}
+.gnz-native-news-reader-scroll{
+  position:relative;min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
+  -webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;
+  padding-top:max(calc(env(safe-area-inset-top) + 10px),58px);
+  scroll-padding-top:72px;
+}
+.gnz-native-news-reader-copy{padding-bottom:24px}
+.gnz-native-news-reader-footer{
+  flex:0 0 auto;padding:10px 20px max(16px,calc(env(safe-area-inset-bottom) + 8px));
+  background:var(--gnz-ivory);border-top:1px solid #e6d9c9;
+}
+.gnz-native-news-reader-footer .gnz-native-news-reader-contact{margin:0;min-height:48px}
