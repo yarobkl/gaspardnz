@@ -53,3 +53,31 @@
   -webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;
   scroll-padding-bottom:24px;
 }
+
+/* The header and submit footer are outside the only scrolling region.
+   This avoids WKWebView rubber-banding the entire sheet, particularly after
+   the select changes height or the keyboard shrinks visualViewport. */
+.gnz-contact-form-body{display:grid;gap:inherit;min-width:0}
+.gnz-contact-form-footer{min-width:0}
+body:has(.gnz-contact-native-backdrop){overflow:hidden!important;overscroll-behavior:none}
+.gnz-contact-native-backdrop{touch-action:pan-y}
+.gnz-contact-native{
+ display:flex;flex-direction:column;height:calc(var(--gnz-contact-vh,100dvh) - max(env(safe-area-inset-top),8px));
+ overflow:hidden!important;padding:0!important;box-sizing:border-box;
+ animation:gnz-contact-fade-in 180ms ease-out both;transform:none;
+}
+.gnz-contact-native .gnz-contact-header{flex:0 0 auto;align-items:center!important;padding:12px 20px 8px;border-bottom:1px solid #e6d9c9}
+.gnz-contact-native .gnz-contact-header h2{margin:0!important;font-size:clamp(22px,6.6vw,29px)!important}
+.gnz-contact-native .gnz-contact-form{flex:1;min-height:0;display:flex!important;flex-direction:column;gap:0!important;overflow:hidden}
+.gnz-contact-native .gnz-contact-form-body{
+ flex:1 1 auto;min-height:0;display:grid;align-content:start;gap:15px;
+ overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+ touch-action:pan-y;padding:16px 22px 18px;scroll-padding:12px 0;
+}
+.gnz-contact-native .gnz-contact-form-footer{
+ flex:0 0 auto;position:relative;z-index:1;background:#faf6ef;border-top:1px solid #e6d9c9;
+ padding:10px 22px calc(10px + var(--gnz-contact-safe-bottom,env(safe-area-inset-bottom,0px)));
+}
+.gnz-contact-native .gnz-contact-form-footer button{margin:0;min-height:50px}
+.gnz-contact-native>div[role="status"]{overflow:auto;padding:20px!important}
+@media (prefers-reduced-motion:reduce){.gnz-contact-native{animation:none}}

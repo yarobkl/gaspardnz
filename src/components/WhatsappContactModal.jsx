@@ -92,22 +92,43 @@ export default function WhatsappContactModal({ isOpen, onClose, whatsappNumber, 
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const busy = useRef(false);
+  const errorRef = useRef(null);
+  useEffect(()=>{if(native&&error)errorRef.current?.scrollIntoView({block:"nearest",behavior:"auto"});},[error,native]);
   const focusTrapRef = useFocusTrap(isOpen);
   const backdropRef = useRef(null);
+  const scrollBodyRef = useRef(null);
   useEffect(() => {
     if (!native || !isOpen) return;
     const viewport = window.visualViewport;
+    let frame=0;
+    let largestHeight=viewport?.height || window.innerHeight;
+    const revealFocusedField=()=>{
+      cancelAnimationFrame(frame);
+      frame=requestAnimationFrame(()=>{
+        const body=scrollBodyRef.current,field=document.activeElement;
+        if(!body||!body.contains(field)||!field?.matches("input,textarea,select"))return;
+        const bounds=body.getBoundingClientRect(),r=field.getBoundingClientRect();
+        if(r.bottom>bounds.bottom-12) body.scrollTop+=r.bottom-bounds.bottom+12;
+        else if(r.top<bounds.top+12) body.scrollTop-=bounds.top+12-r.top;
+      });
+    };
     const update = () => {
       const el = backdropRef.current;
       if (!el) return;
-      el.style.setProperty("--gnz-contact-vh", `${viewport?.height || window.innerHeight}px`);
+      const height=viewport?.height || window.innerHeight;
+      largestHeight=Math.max(largestHeight,height);
+      el.style.setProperty("--gnz-contact-vh", `${height}px`);
+      el.style.setProperty("--gnz-contact-safe-bottom",largestHeight-height>120?"0px":"env(safe-area-inset-bottom, 0px)");
       el.style.setProperty("--gnz-contact-top", `${viewport?.offsetTop || 0}px`);
+      revealFocusedField();
     };
     update();
     viewport?.addEventListener("resize", update);
     viewport?.addEventListener("scroll", update);
     window.addEventListener("resize", update);
-    return () => { viewport?.removeEventListener("resize", update); viewport?.removeEventListener("scroll", update); window.removeEventListener("resize", update); };
+    backdropRef.current?.addEventListener("focusin",revealFocusedField);
+    const backdrop=backdropRef.current;
+    return () => { cancelAnimationFrame(frame);backdrop?.removeEventListener("focusin",revealFocusedField);viewport?.removeEventListener("resize", update); viewport?.removeEventListener("scroll", update); window.removeEventListener("resize", update); };
   }, [isOpen, native]);
   const close = () => { if (!busy.current) { setFallbackUrl(""); onClose(); } };
   useEscapeKey(isOpen, close);
@@ -150,13 +171,13 @@ export default function WhatsappContactModal({ isOpen, onClose, whatsappNumber, 
     <Portal>
       <div ref={backdropRef} className={`gnz-contact-backdrop${native ? " gnz-contact-native-backdrop" : ""}`} onClick={close} style={{ position: "fixed", inset: 0, zIndex: 750, background: "rgba(0,0,0,.92)", display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "3.5rem 1rem 1rem", overflowY: "auto" }}>
         <div className={`gnz-contact-dialog${native ? " gnz-contact-native" : ""}`} ref={focusTrapRef} role="dialog" aria-modal="true" aria-labelledby="whatsapp-contact-title" aria-busy={saving} onClick={e => e.stopPropagation()} style={{ width: "100%", maxWidth: 480, background: "#0a0602", color: CREAM, borderTop: `2px solid ${GOLD}`, padding: "1.8rem", boxSizing: "border-box", fontFamily: "'Montserrat',sans-serif" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+          <div className="gnz-contact-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
             <div>
               <h2 id="whatsapp-contact-title" style={{ fontFamily: "'Bebas Neue',sans-serif", fontSize: 28, fontWeight: 400, margin: ".5rem 0 1.5rem" }}>{copy.title}</h2>
             </div>
             <button type="button" aria-label={copy.close} disabled={saving} onClick={close} style={{ color: CREAM, background: "none", border: 0, fontSize: 24, minWidth: 44, minHeight: 44, cursor: "pointer" }}>×</button>
           </div>
-            {submitted ? <div role="status" style={{ display: "grid", gap: "1rem", padding: "1rem 0 1.5rem" }}><h3 style={{ fontFamily: "'Bebas Neue',sans-serif", fontSize: 28, fontWeight: 400, margin: 0 }}>{copy.successTitle}</h3><p style={{ fontSize: 14, lineHeight: 1.7, margin: 0 }}>{copy.success}</p><button type="button" onClick={onClose} style={primaryStyle}>{copy.close}</button></div> : <form onSubmit={submit} style={{ display: "grid", gap: "1.2rem" }}>
+            {submitted ? <div role="status" style={{ display: "grid", gap: "1rem", padding: "1rem 0 1.5rem" }}><h3 style={{ fontFamily: "'Bebas Neue',sans-serif", fontSize: 28, fontWeight: 400, margin: 0 }}>{copy.successTitle}</h3><p style={{ fontSize: 14, lineHeight: 1.7, margin: 0 }}>{copy.success}</p><button type="button" onClick={onClose} style={primaryStyle}>{copy.close}</button></div> : <form className="gnz-contact-form" onSubmit={submit} style={{ display: "grid", gap: "1.2rem" }}><div ref={scrollBodyRef} className="gnz-contact-form-body">
               <p style={{ fontSize: 13, lineHeight: 1.7, margin: 0 }}>{native ? copy.nativeIntro : copy.intro}</p>
               <label style={labelStyle} htmlFor="whatsapp-first-name">{copy.firstName}
                 <input id="whatsapp-first-name" name="given-name" autoComplete="given-name" required maxLength={80} value={firstName} onChange={e => setFirstName(e.target.value)} disabled={saving} style={inputStyle} />
@@ -175,7 +196,7 @@ export default function WhatsappContactModal({ isOpen, onClose, whatsappNumber, 
               </div>
               <p id="whatsapp-phone-hint" style={{ fontSize: 11, lineHeight: 1.6, margin: "-.6rem 0 0", color: "rgba(245,240,232,.75)" }}>{copy.phoneHint}</p>
               <label style={labelStyle} htmlFor="whatsapp-project">{copy.project}
-                <select id="whatsapp-project" name="project" required value={projectType} onChange={e => {setProjectType(e.target.value);setProjectDetails("");}} disabled={saving} style={{ ...inputStyle, background: "#0a0602" }}>
+                <select id="whatsapp-project" name="project" required value={projectType} onChange={e => {setProjectType(e.target.value);setProjectDetails(initialProjectDetails||"");}} disabled={saving} style={{ ...inputStyle, background: "#0a0602" }}>
                   <option value="" disabled>{copy.chooseProject}</option>
                   {CONTACT_PROJECTS.map(project => <option key={project.id} value={project.id}>{project[lang] || project.FR}</option>)}
                 </select>
@@ -184,9 +205,9 @@ export default function WhatsappContactModal({ isOpen, onClose, whatsappNumber, 
                 <textarea id="whatsapp-project-details" name="project-details" required={projectType === "other"} maxLength={300} rows={3} value={projectDetails} onChange={e => setProjectDetails(e.target.value)} disabled={saving} style={{ ...inputStyle, resize: "vertical" }} />
               </label>}
               <p style={{ fontSize: 11, lineHeight: 1.7, margin: 0, color: "rgba(245,240,232,.75)" }}>{copy.notice} <a href="/confidentialite.html" target="_blank" rel="noopener noreferrer" style={{ color: GOLD }}>{copy.privacy}</a></p>
-              {error && <p role="alert" style={{ margin: 0, color: "#ffb7ab", fontSize: 13, lineHeight: 1.6 }}>{error}</p>}
+              {error && <p ref={errorRef} role="alert" style={{ margin: 0, color: "#ffb7ab", fontSize: 13, lineHeight: 1.6 }}>{error}</p>}
               {fallbackUrl && <a href={fallbackUrl} style={primaryStyle}>{copy.whatsapp}</a>}
-              <button type="submit" disabled={saving} style={{ ...primaryStyle, opacity: saving ? .65 : 1 }}>{saving ? copy.saving : copy.continue}</button>
+              </div><div className="gnz-contact-form-footer"><button type="submit" disabled={saving} style={{ ...primaryStyle, opacity: saving ? .65 : 1 }}>{saving ? copy.saving : copy.continue}</button></div>
             </form>}
         </div>
       </div>

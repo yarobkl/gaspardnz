@@ -7,7 +7,7 @@ const HOLD_DELAY_MS = 165;
 const MIN_TICK_INTERVAL_MS = 55;
 
 /**
- * Barre de repli iOS : la capsule souligne l'icône sans recouvrir le libellé.
+ * Barre de repli iOS : la capsule englobe l’icône et le libellé.
  * Toucher = comportement de bouton classique ; glisser horizontalement =
  * déplacement direct sous le doigt puis verrouillage sur l'onglet le plus proche.
  */
@@ -49,7 +49,7 @@ export default function NativeTabBar({ tabs, labels, activeTab, onSelect, Icon }
           center: r.left + r.width / 2,
           top: r.top - rect.top + 2,
           width: Math.max(0, r.width - 6),
-          height: Math.min(43, Math.max(0, r.height - 6)),
+          height: Math.max(0, r.height - 4),
         };
       });
       boxesRef.current = boxes;

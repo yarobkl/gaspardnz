@@ -19,6 +19,20 @@ const GalleryMobile = (await import("../../src/components/GalleryMobile.jsx")).d
 afterEach(() => { document.body.style.overflow = ""; fake.state.content_albums = []; fake.state.vip_clients = []; mockNativeFeedback.mockClear(); });
 
 describe("galerie native", () => {
+  it("réutilise les favoris persistés, puis ferme le lecteur en retirant le dernier favori", async () => {
+    localStorage.setItem("gaspardnz.favorite-gallery-looks",JSON.stringify(["/images/elegance-blanche.jpg"]));
+    try {
+      render(<GalleryMobile native favoritesOnly/>);
+      const tiles=screen.getAllByRole("button").filter(button=>button.querySelector("img"));
+      expect(tiles).toHaveLength(1);
+      expect(tiles[0].querySelector("img")).toHaveAttribute("src","/images/elegance-blanche.jpg");
+      fireEvent.click(tiles[0]);
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button",{name:"Retirer des inspirations"}));
+      await waitFor(()=>expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(JSON.parse(localStorage.getItem("gaspardnz.favorite-gallery-looks"))).toEqual([]);
+      expect(screen.getByRole("status")).toHaveTextContent("Enregistrez vos looks");
+    } finally {localStorage.removeItem("gaspardnz.favorite-gallery-looks");}
+  });
   it("ouvre la photo choisie en entier, navigue et restaure l'écran après fermeture", async () => {
     render(<GalleryMobile native />);
     const tiles = screen.getAllByRole("button").filter((button) => button.querySelector("img"));
@@ -188,7 +202,7 @@ describe("galerie native", () => {
     fireEvent.click(tile);
     const dialog=screen.getByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button",{name:/Être accompagné pour ce look/}));
-    expect(onContact).toHaveBeenCalledWith("wedding","Tenue mariage personnalisée");
+    await waitFor(()=>expect(onContact).toHaveBeenCalledWith("wedding","Tenue mariage personnalisée"));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 

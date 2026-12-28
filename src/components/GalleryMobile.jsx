@@ -53,7 +53,7 @@ export function galleryCategory(item) {
   return "looks";
 }
 
-export default function GalleryMobile({ refEl, native = false, onContact, onViewerVisibilityChange }) {
+export default function GalleryMobile({ refEl, native = false, favoritesOnly = false, onContact, onViewerVisibilityChange }) {
   const t = useTr();
   const reduceMotion = useReducedMotion();
   const { lang } = useContext(LangCtx);
@@ -126,10 +126,13 @@ export default function GalleryMobile({ refEl, native = false, onContact, onView
     return newestGalleryPhotos([...galleryPhotos, ...customerPhotos]);
   }, [rows, fallback, spots, native, vipClients]);
 
+  const [favorites, setFavorites] = useState(() => {
+    try { return new Set(JSON.parse(window.localStorage.getItem(FAVORITES_KEY) || "[]")); } catch { return new Set(); }
+  });
   const [expanded, setExpanded] = useState(false);
   const [category, setCategory] = useState("all");
   const visibleItems = native
-    ? category === "all" ? items : items.filter((item) => galleryCategory(item) === category)
+    ? favoritesOnly ? items.filter(item => favorites.has(item.src)) : category === "all" ? items : items.filter((item) => galleryCategory(item) === category)
     : isCompactMobile && !expanded ? items.slice(0, 4) : items;
   const filters = GALLERY_FILTERS[lang] || GALLERY_FILTERS.FR;
   const selectCategory = (nextCategory) => {
@@ -150,9 +153,6 @@ export default function GalleryMobile({ refEl, native = false, onContact, onView
   const lastTapAt = useRef(0);
   const lastZoomAt = useRef(0);
   const warmedImages = useRef(new Set());
-  const [favorites, setFavorites] = useState(() => {
-    try { return new Set(JSON.parse(window.localStorage.getItem(FAVORITES_KEY) || "[]")); } catch { return new Set(); }
-  });
   const [activeSpot, setActiveSpot] = useState(null);
   const timerRef = useRef(null);
   const touchStart = useRef(null);
@@ -197,7 +197,7 @@ export default function GalleryMobile({ refEl, native = false, onContact, onView
     resetPhotoZoom();
   };
 
-  useEffect(() => { if (n > 0 && cur >= n) setCur(0); }, [n, cur]);
+  useEffect(() => { if (n > 0 && cur >= n) setCur(0); if(n===0&&viewerOpen)setViewerOpen(false); }, [n, cur, viewerOpen]);
   useEffect(() => {
     if (native || n < 2 || activeSpot !== null) return undefined;
     timerRef.current = window.setInterval(() => setCur((value) => (value + 1) % n), 5000);
@@ -253,6 +253,7 @@ export default function GalleryMobile({ refEl, native = false, onContact, onView
   const isFavorite = (item = current) => favorites.has(item?.src);
   const toggleFavorite = (item = current) => {
     if (!item?.src) return;
+    if(favoritesOnly && favorites.has(item.src)) closeViewer();
     setFavorites((previous) => {
       const next = new Set(previous);
       if (next.has(item.src)) next.delete(item.src); else next.add(item.src);
@@ -290,7 +291,7 @@ export default function GalleryMobile({ refEl, native = false, onContact, onView
   if (native) return (
     <LayoutGroup id="gnz-native-gallery-zoom">
     <section ref={refEl} className="gnz-native-gallery gnz-native-gallery-editorial" aria-label={t("nav_galerie")}>
-      <div className="gnz-native-gallery-filters" role="group" aria-label={lang === "FR" ? "Filtrer la galerie" : lang === "EN" ? "Filter gallery" : lang === "ES" ? "Filtrar la galería" : "筛选图库"}>
+      {!favoritesOnly&&<div className="gnz-native-gallery-filters" role="group" aria-label={lang === "FR" ? "Filtrer la galerie" : lang === "EN" ? "Filter gallery" : lang === "ES" ? "Filtrar la galería" : "筛选图库"}>
         {filters.map(([key, label]) => (
           <button
             key={key}
@@ -301,8 +302,8 @@ export default function GalleryMobile({ refEl, native = false, onContact, onView
             onClick={() => selectCategory(key)}
           >{label}</button>
         ))}
-      </div>
-      {featuredEditorial && (category === "all" || category === "looks") && <EditorialAlbumSlider item={featuredEditorial} lang={lang} />}
+      </div>}
+      {!favoritesOnly && featuredEditorial && (category === "all" || category === "looks") && <EditorialAlbumSlider item={featuredEditorial} lang={lang} />}
       {visibleItems.length > 0
         ? <div className="gnz-native-gallery-grid">
             {visibleItems.map((item, index) => (
@@ -319,20 +320,20 @@ export default function GalleryMobile({ refEl, native = false, onContact, onView
               </motion.button>
             ))}
           </div>
-        : <p className="gnz-native-gallery-empty" role="status">{lang === "FR" ? "Aucune photo dans cette catégorie pour le moment." : lang === "EN" ? "No photos in this category yet." : lang === "ES" ? "Todavía no hay fotos en esta categoría." : "此分类暂时没有照片。"}</p>}
+        : <p className="gnz-native-gallery-empty" role="status">{lang === "FR" ? (favoritesOnly?"Enregistrez vos looks préférés avec le cœur dans la galerie.":"Aucune photo dans cette catégorie pour le moment.") : lang === "EN" ? "No photos in this category yet." : lang === "ES" ? "Todavía no hay fotos en esta categoría." : "此分类暂时没有照片。"}</p>}
       {onContact && visibleItems.length > 0 && <div className="gnz-native-gallery-conversion">
         <p>{lang === "FR" ? "Une tenue vous inspire ?" : lang === "EN" ? "Inspired by a look?" : lang === "ES" ? "¿Te inspira un estilo?" : "找到心仪的造型了吗？"}</p>
         <button type="button" onClick={() => requestLook(visibleItems[0])}>
           {lang === "FR" ? "Parler de mon projet à Gaspard" : lang === "EN" ? "Discuss my project with Gaspard" : lang === "ES" ? "Hablar de mi proyecto con Gaspard" : "咨询 Gaspard"} <span aria-hidden="true">→</span>
         </button>
       </div>}
-      {favorites.size > 0 && <div className="gnz-native-favorites" aria-label={lang === "FR" ? "Mes inspirations" : "My inspirations"}>
+      {!favoritesOnly && favorites.size > 0 && <div className="gnz-native-favorites" aria-label={lang === "FR" ? "Mes inspirations" : "My inspirations"}>
         <strong>{lang === "FR" ? "Mes inspirations" : lang === "EN" ? "My inspirations" : lang === "ES" ? "Mis inspiraciones" : "我的灵感"}</strong>
         <span>{favorites.size} {lang === "FR" ? "look(s) enregistré(s)" : lang === "EN" ? "saved look(s)" : ""}</span>
       </div>}
     </section>
     {createPortal(<AnimatePresence initial={false}>
-      {viewerOpen && <motion.div className="gnz-native-photo-viewer" role="dialog" aria-modal="true" aria-label={t("nav_galerie")}
+      {viewerOpen && current && <motion.div className="gnz-native-photo-viewer" role="dialog" aria-modal="true" aria-label={t("nav_galerie")}
         initial={reduceMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
         transition={{ duration: reduceMotion ? 0 : 0.24 }}>
         <div className="gnz-native-photo-viewer-top">

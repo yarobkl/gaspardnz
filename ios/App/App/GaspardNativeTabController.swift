@@ -2,6 +2,7 @@ import UIKit
 import WebKit
 import Capacitor
 import StoreKit
+import MessageUI
 
 // Keep the dedicated NativeExperience navigation and its existing five routes.
 // Only the navigation chrome is supplied by UIKit.
@@ -67,7 +68,15 @@ private final class WeakReviewMessageHandler: NSObject, WKScriptMessageHandler {
     }
 }
 
-final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecognizerDelegate {
+private final class WeakSupportMessageHandler: NSObject, WKScriptMessageHandler {
+    weak var owner: GaspardNativeTabController?
+    init(owner: GaspardNativeTabController) { self.owner = owner }
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        owner?.handleSupportMessage(message)
+    }
+}
+
+final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecognizerDelegate, MFMailComposeViewControllerDelegate {
     // Keep the iOS glass materials without UITabBar's oversized tab gesture.
     // Five fixed hit targets sit above a real, sliding glass selection lens.
     private let tabBar = UIStackView()
@@ -83,7 +92,6 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
     private var currentBackdropTab: GaspardTab?
     private var webAppReady = false
     private var launchArtworkOverlay: UIView?
-    private var launchPresentedAt: TimeInterval = 0
     private var launchDismissPending = false
     private var shortcutObserver: NSObjectProtocol?
     private var foregroundObserver: NSObjectProtocol?
@@ -99,6 +107,7 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
         webView?.configuration.userContentController.add(
             WeakBookingMessageHandler(owner: self), name: "gnzBookingReminders"
         )
+        webView?.configuration.userContentController.add(WeakSupportMessageHandler(owner: self), name: "gnzSupport")
         webView?.configuration.userContentController.add(
             WeakReviewMessageHandler(owner: self), name: "gnzNativeReview"
         )
@@ -242,7 +251,6 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
             artwork.heightAnchor.constraint(equalTo: overlay.heightAnchor, multiplier: 1.09)
         ])
         launchArtworkOverlay = overlay
-        launchPresentedAt = Date().timeIntervalSinceReferenceDate
 
         // Always release the overlay, including if the web bridge never responds.
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in
@@ -253,18 +261,70 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
     private func dismissLaunchArtworkWhenReady() {
         guard launchArtworkOverlay != nil, !launchDismissPending else { return }
         launchDismissPending = true
-        let minimumDuration: TimeInterval = 1.15
-        let remaining = max(0, minimumDuration - (Date().timeIntervalSinceReferenceDate - launchPresentedAt))
-        DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [weak self] in
-            guard let self = self, let overlay = self.launchArtworkOverlay else { return }
-            let duration: TimeInterval = UIAccessibility.isReduceMotionEnabled ? 0 : 0.42
-            UIView.animate(withDuration: duration, delay: 0, options: .curveEaseInOut, animations: {
-                overlay.alpha = 0
-            }, completion: { _ in
-                overlay.removeFromSuperview()
-                self.launchArtworkOverlay = nil
-            })
+        guard let overlay = launchArtworkOverlay else { return }
+        let duration: TimeInterval = UIAccessibility.isReduceMotionEnabled ? 0 : 1.3
+        overlay.isUserInteractionEnabled = false
+        UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState], animations: {
+            overlay.alpha = 0
+            if !UIAccessibility.isReduceMotionEnabled {
+                overlay.transform = CGAffineTransform(scaleX: 1.015, y: 1.015)
+            }
+        }, completion: { [weak self] _ in
+            overlay.removeFromSuperview()
+            self?.launchArtworkOverlay = nil
+        })
+    }
+
+    private func reportSupportResult(_ status: String) {
+        let js = "window.dispatchEvent(new CustomEvent('gnz:support-result', {detail: {status: '\(status)'}}))"
+        webView?.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    fileprivate func handleSupportMessage(_ message: WKScriptMessage) {
+        guard message.name == "gnzSupport", message.frameInfo.isMainFrame,
+              message.frameInfo.securityOrigin.host.lowercased() == "localhost",
+              let body = message.body as? [String: Any],
+              let description = body["description"] as? String,
+              !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              description.utf16.count <= 2000 else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            guard self.presentedViewController == nil,
+                  UIApplication.shared.applicationState == .active,
+                  MFMailComposeViewController.canSendMail() else {
+                self.reportSupportResult("unavailable")
+                return
+            }
+            let composer = MFMailComposeViewController()
+            composer.mailComposeDelegate = self
+            composer.setToRecipients(["gaspardnz.contact@gmail.com"])
+            composer.setSubject("GaspardNZ — Signalement application")
+            let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+            let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+            composer.setMessageBody(description + "\n\nGaspardNZ iOS \(version) (\(build))", isHTML: false)
+            if let encoded = body["image"] as? String, let mime = body["mime"] as? String {
+                guard encoded.utf8.count <= 2_800_000,
+                      let data = Data(base64Encoded: encoded), data.count <= 2 * 1024 * 1024,
+                      (mime == "image/png" || mime == "image/jpeg"),
+                      UIImage(data: data) != nil else {
+                    self.reportSupportResult("failed")
+                    return
+                }
+                composer.addAttachmentData(data, mimeType: mime, fileName: mime == "image/png" ? "capture.png" : "capture.jpg")
+            }
+            self.present(composer, animated: true)
         }
+    }
+
+    func mailComposeController(_ controller: MFMailComposeViewController, didFinishWith result: MFMailComposeResult, error: Error?) {
+        let status: String
+        switch result {
+        case .sent: status = "sent"
+        case .saved: status = "draft"
+        case .cancelled: status = "cancelled"
+        default: status = "failed"
+        }
+        controller.dismiss(animated: true) { [weak self] in self?.reportSupportResult(status) }
     }
 
     private func configureTabBar() {
@@ -331,6 +391,7 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
         floatingGlass.translatesAutoresizingMaskIntoConstraints = false
         selectionGlass.isUserInteractionEnabled = false
         selectionGlass.layer.cornerRadius = 34
+        selectionGlass.layer.borderWidth = 1.0
         selectionGlass.clipsToBounds = true
         selectionGlass.translatesAutoresizingMaskIntoConstraints = false
         tabBar.translatesAutoresizingMaskIntoConstraints = false
@@ -385,6 +446,7 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
             selectionGlass.effect = UIBlurEffect(style: overPortrait ? .systemThinMaterialLight : .systemMaterialLight)
         }
 
+        selectionGlass.layer.borderColor = (overPortrait ? UIColor.white.withAlphaComponent(0.52) : gold.withAlphaComponent(0.48)).cgColor
         updateTabAppearance(for: tab)
         moveSelection(to: tab, animated: animated)
     }
@@ -501,7 +563,7 @@ final class GaspardNativeTabController: CAPBridgeViewController, UIGestureRecogn
         webAppReady = visible
         tabBar.isHidden = !visible
         floatingGlass.isHidden = !visible
-        if visible { dismissLaunchArtworkWhenReady() }
+        if visible && body["artworkReady"] as? Bool == true { dismissLaunchArtworkWhenReady() }
 
         if let key = body["selected"] as? String,
            let index = GaspardTab.allCases.firstIndex(where: { $0.rawValue == key }) {

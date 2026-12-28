@@ -127,10 +127,10 @@ describe("Actualités iOS — maquette magazine avec les données existantes", (
     render(<Harness onContact={contact}/>);
     fireEvent.click(within(recent()).getByRole("button",{name:"Nouvelle tenue GaspardNZ"}));
     const reader=screen.getByRole("dialog",{name:"Nouvelle tenue GaspardNZ"});
-    fireEvent.click(within(reader).getByRole("button",{name:/Échanger sur ce style/}));
+    fireEvent.click(within(reader).getByRole("button",{name:/Échanger sur ce sujet/}));
     expect(contact).toHaveBeenCalledWith("image_consulting","Nouvelle tenue GaspardNZ");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("button",{name:/Parler à Gaspard/})).toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:/Parler à Gaspard/})).not.toBeInTheDocument();
   });
 
   it("ouvre les articles de la grille, puis les ferme sans modifier les données", () => {
@@ -149,7 +149,7 @@ it("garde la demande visible dans un pied fixe en dehors de la zone de lecture e
  const {unmount}=render(<LangCtx.Provider value={{lang:"FR",setLang:()=>{}}}><NativeNews onContact={contact} onViewerVisibilityChange={change}/></LangCtx.Provider>);
  fireEvent.click(within(recent()).getByRole("button",{name:"Nouvelle tenue GaspardNZ"}));
  const reader=screen.getByRole("dialog",{name:"Nouvelle tenue GaspardNZ"});
- const action=within(reader).getByRole("button",{name:/Échanger sur ce style/});
+ const action=within(reader).getByRole("button",{name:/Échanger sur ce sujet/});
  expect(action.closest(".gnz-native-news-reader-footer")).not.toBeNull();
  expect(action.closest(".gnz-native-news-reader-scroll")).toBeNull();
  expect(change).toHaveBeenLastCalledWith(true);

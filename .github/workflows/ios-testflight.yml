@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - codex/ios-app-store
+      - codex/ios-v7-archive-only
       - feature/ios-premium-interface
       - feature/native-ios-editorial
       - feature/build15-journal-editorial
@@ -61,9 +62,11 @@ jobs:
       ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
       ASC_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_API_PRIVATE_KEY }}
       VITE_GNZ_INTERNAL_BUILD: ${{ github.ref == 'refs/heads/feature/build25-ux-commercial-quality' && 'true' || 'false' }}
-      GNZ_RELEASE_UPLOAD: ${{ (github.event_name == 'workflow_dispatch' && inputs.uploadToTestFlight) || (github.event_name == 'push' && github.ref == 'refs/heads/codex/ios-app-store') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build15-journal-editorial' && contains(github.event.head_commit.message, '[ship-gaspardnz-15]')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build16-native-polish-20261104' && contains(github.event.head_commit.message, '[ship-gaspardnz-16]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build17-fluid-gallery-nav' && contains(github.event.head_commit.message, '[ship-gaspardnz-17]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build18-draggable-native-tab-pill' && contains(github.event.head_commit.message, '[ship-gaspardnz-18]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build19-haptic-bubble' && contains(github.event.head_commit.message, '[ship-gaspardnz-19]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build20-native-news-magazine' && contains(github.event.head_commit.message, '[ship-gaspardnz-20]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build21-news-photo-crop-equal-cards' && contains(github.event.head_commit.message, '[ship-gaspardnz-21]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build22-gallery-editorial-filters' && contains(github.event.head_commit.message, '[ship-gaspardnz-22]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build23-gallery-vip-weddings' && contains(github.event.head_commit.message, '[ship-gaspardnz-23]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build24-editorial-navy-cover' && contains(github.event.head_commit.message, '[ship-gaspardnz-24]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build25-ux-commercial-quality' && contains(github.event.head_commit.message, '[ship-gaspardnz-25]')) }}
-      GNZ_RELEASE_VERSION: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/codex/ios-app-store') && '1.0.20' || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build25-ux-commercial-quality' && contains(github.event.head_commit.message, '[ship-gaspardnz-25]')) && '1.0.14' || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build24-editorial-navy-cover' && contains(github.event.head_commit.message, '[ship-gaspardnz-24]')) && '1.0.13' || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build23-gallery-vip-weddings' && contains(github.event.head_commit.message, '[ship-gaspardnz-23]')) && '1.0.12' || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build22-gallery-editorial-filters' && contains(github.event.head_commit.message, '[ship-gaspardnz-22]')) && '1.0.11' || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build21-news-photo-crop-equal-cards' && contains(github.event.head_commit.message, '[ship-gaspardnz-21]') && '1.0.10') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build20-native-news-magazine' && contains(github.event.head_commit.message, '[ship-gaspardnz-20]') && '1.0.9') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build19-haptic-bubble' && contains(github.event.head_commit.message, '[ship-gaspardnz-19]') && '1.0.8') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build18-draggable-native-tab-pill' && contains(github.event.head_commit.message, '[ship-gaspardnz-18]') && '1.0.7') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build17-fluid-gallery-nav' && contains(github.event.head_commit.message, '[ship-gaspardnz-17]') && '1.0.6') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build16-native-polish-20261104' && contains(github.event.head_commit.message, '[ship-gaspardnz-16]') && '1.0.5') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ship-gaspardnz-15]') && '1.0.4') || inputs.version || '1.0.0' }}
-      GNZ_RELEASE_BUILD: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/codex/ios-app-store') && github.run_number || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build25-ux-commercial-quality' && contains(github.event.head_commit.message, '[ship-gaspardnz-25]')) && '25' || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build24-editorial-navy-cover' && contains(github.event.head_commit.message, '[ship-gaspardnz-24]')) && '24' || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build23-gallery-vip-weddings' && contains(github.event.head_commit.message, '[ship-gaspardnz-23]')) && '23' || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build22-gallery-editorial-filters' && contains(github.event.head_commit.message, '[ship-gaspardnz-22]')) && '22' || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build21-news-photo-crop-equal-cards' && contains(github.event.head_commit.message, '[ship-gaspardnz-21]') && '21') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build20-native-news-magazine' && contains(github.event.head_commit.message, '[ship-gaspardnz-20]') && '20') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build19-haptic-bubble' && contains(github.event.head_commit.message, '[ship-gaspardnz-19]') && '19') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build18-draggable-native-tab-pill' && contains(github.event.head_commit.message, '[ship-gaspardnz-18]') && '18') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build17-fluid-gallery-nav' && contains(github.event.head_commit.message, '[ship-gaspardnz-17]') && '17') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build16-native-polish-20261104' && contains(github.event.head_commit.message, '[ship-gaspardnz-16]') && '16') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ship-gaspardnz-15]') && '15') || inputs.buildNumber || '1' }}
+      GNZ_PRIVATE_BETA: ${{ (github.ref == 'refs/heads/codex/ios-app-store' || github.ref == 'refs/heads/codex/ios-v7-archive-only') && 'true' || 'false' }}
+      GNZ_RELEASE_UPLOAD: ${{ github.ref != 'refs/heads/codex/ios-v7-archive-only' && ((github.event_name == 'workflow_dispatch' && inputs.uploadToTestFlight) || (github.event_name == 'push' && github.ref == 'refs/heads/codex/ios-app-store') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build15-journal-editorial' && contains(github.event.head_commit.message, '[ship-gaspardnz-15]')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build16-native-polish-20261104' && contains(github.event.head_commit.message, '[ship-gaspardnz-16]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build17-fluid-gallery-nav' && contains(github.event.head_commit.message, '[ship-gaspardnz-17]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build18-draggable-native-tab-pill' && contains(github.event.head_commit.message, '[ship-gaspardnz-18]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build19-haptic-bubble' && contains(github.event.head_commit.message, '[ship-gaspardnz-19]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build20-native-news-magazine' && contains(github.event.head_commit.message, '[ship-gaspardnz-20]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build21-news-photo-crop-equal-cards' && contains(github.event.head_commit.message, '[ship-gaspardnz-21]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build22-gallery-editorial-filters' && contains(github.event.head_commit.message, '[ship-gaspardnz-22]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build23-gallery-vip-weddings' && contains(github.event.head_commit.message, '[ship-gaspardnz-23]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build24-editorial-navy-cover' && contains(github.event.head_commit.message, '[ship-gaspardnz-24]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build25-ux-commercial-quality' && contains(github.event.head_commit.message, '[ship-gaspardnz-25]'))) }}
+      GNZ_RELEASE_ARCHIVE: ${{ github.ref == 'refs/heads/codex/ios-v7-archive-only' || ((github.event_name == 'workflow_dispatch' && inputs.uploadToTestFlight) || (github.event_name == 'push' && github.ref == 'refs/heads/codex/ios-app-store') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build15-journal-editorial' && contains(github.event.head_commit.message, '[ship-gaspardnz-15]')) || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build16-native-polish-20261104' && contains(github.event.head_commit.message, '[ship-gaspardnz-16]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build17-fluid-gallery-nav' && contains(github.event.head_commit.message, '[ship-gaspardnz-17]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build18-draggable-native-tab-pill' && contains(github.event.head_commit.message, '[ship-gaspardnz-18]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build19-haptic-bubble' && contains(github.event.head_commit.message, '[ship-gaspardnz-19]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build20-native-news-magazine' && contains(github.event.head_commit.message, '[ship-gaspardnz-20]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build21-news-photo-crop-equal-cards' && contains(github.event.head_commit.message, '[ship-gaspardnz-21]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build22-gallery-editorial-filters' && contains(github.event.head_commit.message, '[ship-gaspardnz-22]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build23-gallery-vip-weddings' && contains(github.event.head_commit.message, '[ship-gaspardnz-23]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build24-editorial-navy-cover' && contains(github.event.head_commit.message, '[ship-gaspardnz-24]'))  || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build25-ux-commercial-quality' && contains(github.event.head_commit.message, '[ship-gaspardnz-25]'))) }}
+      GNZ_RELEASE_VERSION: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/codex/ios-app-store' || github.ref == 'refs/heads/codex/ios-v7-archive-only')) && '1.0.21' || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build25-ux-commercial-quality' && contains(github.event.head_commit.message, '[ship-gaspardnz-25]')) && '1.0.14' || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build24-editorial-navy-cover' && contains(github.event.head_commit.message, '[ship-gaspardnz-24]')) && '1.0.13' || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build23-gallery-vip-weddings' && contains(github.event.head_commit.message, '[ship-gaspardnz-23]')) && '1.0.12' || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build22-gallery-editorial-filters' && contains(github.event.head_commit.message, '[ship-gaspardnz-22]')) && '1.0.11' || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build21-news-photo-crop-equal-cards' && contains(github.event.head_commit.message, '[ship-gaspardnz-21]') && '1.0.10') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build20-native-news-magazine' && contains(github.event.head_commit.message, '[ship-gaspardnz-20]') && '1.0.9') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build19-haptic-bubble' && contains(github.event.head_commit.message, '[ship-gaspardnz-19]') && '1.0.8') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build18-draggable-native-tab-pill' && contains(github.event.head_commit.message, '[ship-gaspardnz-18]') && '1.0.7') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build17-fluid-gallery-nav' && contains(github.event.head_commit.message, '[ship-gaspardnz-17]') && '1.0.6') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build16-native-polish-20261104' && contains(github.event.head_commit.message, '[ship-gaspardnz-16]') && '1.0.5') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ship-gaspardnz-15]') && '1.0.4') || inputs.version || '1.0.0' }}
+      GNZ_RELEASE_BUILD: ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/codex/ios-app-store' || github.ref == 'refs/heads/codex/ios-v7-archive-only')) && github.run_number || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build25-ux-commercial-quality' && contains(github.event.head_commit.message, '[ship-gaspardnz-25]')) && '25' || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build24-editorial-navy-cover' && contains(github.event.head_commit.message, '[ship-gaspardnz-24]')) && '24' || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build23-gallery-vip-weddings' && contains(github.event.head_commit.message, '[ship-gaspardnz-23]')) && '23' || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build22-gallery-editorial-filters' && contains(github.event.head_commit.message, '[ship-gaspardnz-22]')) && '22' || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build21-news-photo-crop-equal-cards' && contains(github.event.head_commit.message, '[ship-gaspardnz-21]') && '21') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build20-native-news-magazine' && contains(github.event.head_commit.message, '[ship-gaspardnz-20]') && '20') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build19-haptic-bubble' && contains(github.event.head_commit.message, '[ship-gaspardnz-19]') && '19') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build18-draggable-native-tab-pill' && contains(github.event.head_commit.message, '[ship-gaspardnz-18]') && '18') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build17-fluid-gallery-nav' && contains(github.event.head_commit.message, '[ship-gaspardnz-17]') && '17') || (github.event_name == 'push' && github.ref == 'refs/heads/feature/build16-native-polish-20261104' && contains(github.event.head_commit.message, '[ship-gaspardnz-16]') && '16') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ship-gaspardnz-15]') && '15') || inputs.buildNumber || '1' }}
 
     steps:
       - name: Récupérer le dépôt
@@ -110,7 +113,7 @@ jobs:
         run: xcodebuild -resolvePackageDependencies -project ios/App/App.xcodeproj -scheme App
 
       - name: Compiler pour le simulateur
-        if: ${{ env.GNZ_RELEASE_UPLOAD != 'true' }}
+        if: ${{ env.GNZ_RELEASE_ARCHIVE != 'true' }}
         run: |
           set -o pipefail
           xcodebuild build \
@@ -125,7 +128,7 @@ jobs:
 
       - name: Capturer l’écran d’accueil sur un simulateur iPhone
         id: capture
-        if: ${{ env.GNZ_RELEASE_UPLOAD != 'true' }}
+        if: ${{ env.GNZ_RELEASE_ARCHIVE != 'true' }}
         timeout-minutes: 5
         continue-on-error: true
         run: |
@@ -165,7 +168,7 @@ jobs:
           retention-days: 14
 
       - name: Vérifier les secrets Apple
-        if: ${{ env.GNZ_RELEASE_UPLOAD == 'true' }}
+        if: ${{ env.GNZ_RELEASE_ARCHIVE == 'true' }}
         env:
           CERTIFICATE_P12: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
           CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD }}
@@ -180,14 +183,14 @@ jobs:
           exit "$missing"
 
       - name: Installer le certificat Apple Distribution
-        if: ${{ env.GNZ_RELEASE_UPLOAD == 'true' }}
+        if: ${{ env.GNZ_RELEASE_ARCHIVE == 'true' }}
         uses: apple-actions/import-codesign-certs@v3
         with:
           p12-file-base64: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
           p12-password: ${{ secrets.APPLE_DISTRIBUTION_CERTIFICATE_PASSWORD }}
 
       - name: Installer la clé App Store Connect
-        if: ${{ env.GNZ_RELEASE_UPLOAD == 'true' }}
+        if: ${{ env.GNZ_RELEASE_ARCHIVE == 'true' }}
         run: |
           mkdir -p "$RUNNER_TEMP/appstoreconnect/private_keys" "$HOME/.appstoreconnect/private_keys"
           KEY_PATH="$RUNNER_TEMP/appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
@@ -201,7 +204,7 @@ jobs:
           chmod 600 "$KEY_PATH" "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
 
       - name: Télécharger le profil App Store renouvelé
-        if: ${{ env.GNZ_RELEASE_UPLOAD == 'true' }}
+        if: ${{ env.GNZ_RELEASE_ARCHIVE == 'true' }}
         run: |
           set -euo pipefail
           python3 -m pip install --quiet --disable-pip-version-check "PyJWT[crypto]>=2.9,<3"
@@ -328,7 +331,7 @@ jobs:
           echo "Profil App Store renouvelé installé, capacités Push production confirmées."
 
       - name: Préparer le profil App Store du widget Dynamic Island
-        if: ${{ env.GNZ_RELEASE_UPLOAD == 'true' }}
+        if: ${{ env.GNZ_RELEASE_ARCHIVE == 'true' }}
         run: |
           set -euo pipefail
           python3 .github/scripts/apple_widget_profile.py \
@@ -336,7 +339,7 @@ jobs:
             "$RUNNER_TEMP/GaspardNZ-Widget.mobileprovision"
 
       - name: Archiver l’application signée
-        if: ${{ env.GNZ_RELEASE_UPLOAD == 'true' }}
+        if: ${{ env.GNZ_RELEASE_ARCHIVE == 'true' }}
         run: |
           set -euo pipefail
           xcodebuild archive \
@@ -354,7 +357,7 @@ jobs:
             2>&1 | tee "$RUNNER_TEMP/GaspardNZ-archive.log"
 
       - name: Conserver le diagnostic Xcode
-        if: ${{ failure() && env.GNZ_RELEASE_UPLOAD == 'true' }}
+        if: ${{ failure() && env.GNZ_RELEASE_ARCHIVE == 'true' && env.GNZ_PRIVATE_BETA != 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: GaspardNZ-Xcode-diagnostic-${{ env.GNZ_RELEASE_BUILD }}
@@ -365,7 +368,7 @@ jobs:
           retention-days: 7
 
       - name: Exporter l’IPA App Store
-        if: ${{ env.GNZ_RELEASE_UPLOAD == 'true' }}
+        if: ${{ env.GNZ_RELEASE_ARCHIVE == 'true' }}
         run: |
           set -euo pipefail
           # The extension has a separate bundle ID and must never reuse the
@@ -380,6 +383,11 @@ jobs:
             "$APPLE_TEAM_ID.com.gaspardnz.app.GNZActivityWidget") ;;
             *) echo '::error::Le profil du widget correspond à un autre App ID.'; exit 1 ;;
           esac
+          if [[ "$GNZ_PRIVATE_BETA" == "true" ]]; then
+            xcodebuild -help > "$RUNNER_TEMP/xcodebuild-help.log" 2>&1 || true
+            grep -Fq 'testFlightInternalTestingOnly' "$RUNNER_TEMP/xcodebuild-help.log" || { echo '::error::Xcode ne prend pas en charge TestFlight Internal Only.'; exit 1; }
+            /usr/libexec/PlistBuddy -c 'Add :testFlightInternalTestingOnly bool true' ios/ExportOptions.plist
+          fi
           /usr/libexec/PlistBuddy -c "Add :teamID string $APPLE_TEAM_ID" ios/ExportOptions.plist
           /usr/libexec/PlistBuddy -c 'Set :signingStyle manual' ios/ExportOptions.plist
           /usr/libexec/PlistBuddy -c 'Add :signingCertificate string Apple Distribution' ios/ExportOptions.plist
@@ -397,7 +405,7 @@ jobs:
             2>&1 | tee "$RUNNER_TEMP/GaspardNZ-export.log"
 
       - name: Conserver les erreurs d'export IPA
-        if: ${{ failure() && env.GNZ_RELEASE_UPLOAD == 'true' }}
+        if: ${{ failure() && env.GNZ_RELEASE_ARCHIVE == 'true' && env.GNZ_PRIVATE_BETA != 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: GaspardNZ-IPA-export-diagnostic-${{ env.GNZ_RELEASE_BUILD }}
@@ -406,7 +414,7 @@ jobs:
           retention-days: 7
 
       - name: Vérifier la signature Push de l'IPA de distribution
-        if: ${{ env.GNZ_RELEASE_UPLOAD == 'true' }}
+        if: ${{ env.GNZ_RELEASE_ARCHIVE == 'true' }}
         env:
           EXPECTED_VERSION: ${{ env.GNZ_RELEASE_VERSION }}
           EXPECTED_BUILD: ${{ env.GNZ_RELEASE_BUILD }}
@@ -439,7 +447,7 @@ jobs:
           echo "IPA validée: version $ACTUAL_VERSION, build $ACTUAL_BUILD, Push production actif."
 
       - name: Vérifier l’IPA
-        if: ${{ env.GNZ_RELEASE_UPLOAD == 'true' }}
+        if: ${{ env.GNZ_RELEASE_UPLOAD == 'true' && env.GNZ_PRIVATE_BETA != 'true' }}
         run: |
           set -euo pipefail
           IPA_PATH="$(find "$RUNNER_TEMP/export" -maxdepth 1 -name '*.ipa' -print -quit)"
@@ -447,8 +455,38 @@ jobs:
           xcrun altool --validate-app --type ios --file "$IPA_PATH" --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" 2>&1 | tee "$RUNNER_TEMP/GaspardNZ-validate.log"
           grep -Fq "VERIFY SUCCEEDED with no errors" "$RUNNER_TEMP/GaspardNZ-validate.log" || { echo "::error::Apple n’a pas confirmé la validation de l’IPA."; exit 1; }
 
+      - name: Vérifier audience TestFlight privée
+        if: ${{ env.GNZ_RELEASE_ARCHIVE == 'true' && env.GNZ_PRIVATE_BETA == 'true' }}
+        run: python3 ios/scripts/private_testflight_audience.py check
+
+      - name: Confirmer archive privée sans upload
+        if: ${{ github.ref == 'refs/heads/codex/ios-v7-archive-only' }}
+        run: |
+          test "$GNZ_RELEASE_UPLOAD" = false
+          echo 'ARCHIVE_ONLY — aucun upload Apple ni IPA publique.'
+
+      - name: Envoyer vers TestFlight interne uniquement
+        if: ${{ env.GNZ_RELEASE_UPLOAD == 'true' && env.GNZ_PRIVATE_BETA == 'true' }}
+        run: |
+          set -euo pipefail
+          # Xcode's internal-only export destination upload has Apple's explicit
+          # restriction; never issue a second altool upload for this branch.
+          cp ios/ExportOptions.plist "$RUNNER_TEMP/GaspardNZ-internal-export.plist"
+          /usr/libexec/PlistBuddy -c 'Set :destination upload' "$RUNNER_TEMP/GaspardNZ-internal-export.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :testFlightInternalTestingOnly' "$RUNNER_TEMP/GaspardNZ-internal-export.plist")" = true
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/GaspardNZ.xcarchive" \
+            -exportPath "$RUNNER_TEMP/internal-upload" \
+            -exportOptionsPlist "$RUNNER_TEMP/GaspardNZ-internal-export.plist" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            2>&1 | tee "$RUNNER_TEMP/GaspardNZ-upload.log"
+          python3 ios/scripts/private_testflight_audience.py receipt
+
       - name: Envoyer vers TestFlight
-        if: ${{ env.GNZ_RELEASE_UPLOAD == 'true' }}
+        if: ${{ env.GNZ_RELEASE_UPLOAD == 'true' && env.GNZ_PRIVATE_BETA != 'true' }}
         run: |
           set -euo pipefail
           IPA_PATH="$(find "$RUNNER_TEMP/export" -maxdepth 1 -name '*.ipa' -print -quit)"
@@ -457,7 +495,7 @@ jobs:
           grep -Fq "UPLOAD SUCCEEDED with no errors" "$RUNNER_TEMP/GaspardNZ-upload.log" || { echo "::error::Apple n’a pas confirmé la réception du build."; exit 1; }
 
       - name: Conserver l’IPA
-        if: ${{ env.GNZ_RELEASE_UPLOAD == 'true' }}
+        if: ${{ env.GNZ_RELEASE_UPLOAD == 'true' && env.GNZ_PRIVATE_BETA != 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: GaspardNZ-iOS-${{ env.GNZ_RELEASE_VERSION }}-${{ env.GNZ_RELEASE_BUILD }}

@@ -826,3 +826,37 @@ html.gnz-system-tabs .gnz-native-hero-content{
   background:var(--gnz-ivory);border-top:1px solid #e6d9c9;
 }
 .gnz-native-news-reader-footer .gnz-native-news-reader-contact{margin:0;min-height:48px}
+
+/* V7: exact existing published background and CTA colors retained.
+   Center the signature and both buttons in the lower content region. */
+.gnz-native-hero>img:not(.gnz-native-hero-rotating){object-position:45% 42%}
+.gnz-native-hero-signature{text-align:center;color:#fff;pointer-events:none;width:100%;margin:0 auto 5px}
+.gnz-native-hero-signature h1{font:400 clamp(26px,7vw,37px)/1.13 Georgia,serif;margin:0 auto 6px;max-width:100%;text-shadow:0 2px 8px #000b}
+.gnz-native-hero-signature p{font-size:clamp(11px,3vw,15px);line-height:1.35;margin:0 auto;max-width:100%;text-shadow:0 2px 6px #000d}
+.gnz-native-hero-content{align-items:center;padding-top:12px}
+.gnz-native-hero-content button{width:92%;max-width:460px;min-height:44px}
+.gnz-native-hero-content .gnz-native-outline{min-height:44px}
+.gnz-native-hero>img.gnz-native-hero-rotating{object-fit:contain;object-position:center top;background:#362a1d}
+.gnz-native-top .gnz-native-notification-trigger{bottom:15px;transform-origin:50% 20%}
+.gnz-native-bell-entrance{animation:gnz-bell-arrival 1.8s cubic-bezier(.22,.7,.25,1) both}
+@keyframes gnz-bell-arrival{
+ 0%{opacity:0;transform:translate(18px,-42px) rotate(25deg)}
+ 22%{opacity:1;transform:translate(0,5px) rotate(-12deg)}
+ 34%{transform:translate(0,-5px) rotate(10deg)}
+ 45%{transform:translate(0,0) rotate(-10deg)}
+ 56%{transform:rotate(9deg)}
+ 67%{transform:rotate(-7deg)}
+ 78%{transform:rotate(5deg)}
+ 89%,100%{transform:translate(0,0) rotate(0)}
+}
+.gnz-native-tabs-draggable>.gnz-native-tab-pill{border-radius:29px;border-width:1px}
+.gnz-native-report{display:grid;gap:14px;padding:18px 0}
+.gnz-native-report label{display:grid;gap:8px;font-size:14px}
+.gnz-native-report textarea{width:100%;min-height:130px;padding:12px;border:1px solid #b9aa97;border-radius:12px;font:inherit;resize:vertical}
+.gnz-native-report input{max-width:100%;font:inherit}
+.gnz-native-report p{font-size:13px;line-height:1.5}
+@media (prefers-reduced-motion:reduce){.gnz-native-bell-entrance{animation:none}}
+.gnz-content-swipe{touch-action:pan-y}
+.gnz-native-hero:has(>.gnz-native-hero-rotating)>img{
+ height:calc(100% - 265px - env(safe-area-inset-bottom));object-fit:contain;object-position:center top;
+}

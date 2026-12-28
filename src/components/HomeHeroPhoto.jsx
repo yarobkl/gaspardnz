@@ -3,7 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { HOME_PHOTO_FALLBACK, pickHomePhoto } from "../utils/homePhotoSchedule.js";
 
 // Never remove the last usable image before the next image has decoded.
-export default function HomeHeroPhoto({ schedule, alt }) {
+export default function HomeHeroPhoto({ schedule, alt, onArtworkReady }) {
   const reduced = useReducedMotion();
   const [now, setNow] = useState(Date.now);
   const candidate = pickHomePhoto(schedule, now);
@@ -32,9 +32,9 @@ export default function HomeHeroPhoto({ schedule, alt }) {
     return () => { active = false; image.onload = null; image.onerror = null; };
   }, [candidate, retry]);
   return <>
-    <img src={HOME_PHOTO_FALLBACK} alt={alt} loading="eager" />
+    <img src={HOME_PHOTO_FALLBACK} alt={alt} loading="eager" onLoad={()=>onArtworkReady?.()} onError={()=>onArtworkReady?.()} />
     <AnimatePresence initial={false}>
-      {shown !== HOME_PHOTO_FALLBACK && <motion.img key={shown} src={shown} alt="" aria-hidden="true" loading="eager"
+      {shown !== HOME_PHOTO_FALLBACK && <motion.img className="gnz-native-hero-rotating" key={shown} src={shown} alt="" aria-hidden="true" loading="eager"
         initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
         transition={{ duration: reduced ? 0 : .65 }} onError={() => setShown(previous => previous === shown ? HOME_PHOTO_FALLBACK : previous)} />}
     </AnimatePresence>

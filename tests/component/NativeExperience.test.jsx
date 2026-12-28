@@ -288,13 +288,16 @@ describe("GaspardNZ native iOS experience", () => {
   it("exposes privacy, legal terms and support from the native More tab", async () => {
     render(<Harness />);
     openTab("Plus");
+    expect(screen.getByRole("button",{name:"Contactez GaspardNZ"})).toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Signaler un problème"})).toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Mes inspirations"})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"À propos"}));
 
     const legal = within(await screen.findByRole("region", { name: "Informations légales et assistance" }));
     const links = [
       ["Politique de confidentialité", "https://gaspardnz.style/confidentialite.html"],
       ["Mentions légales", "https://gaspardnz.style/mentions-legales.html"],
       ["Conditions générales de vente", "https://gaspardnz.style/cgv.html"],
-      ["Assistance", "mailto:gaspardnz.contact@gmail.com"],
     ];
     for (const [label, href] of links) {
       const link = legal.getByRole("link", { name: label });
@@ -312,6 +315,7 @@ describe("GaspardNZ native iOS experience", () => {
     const onOpen = vi.fn();
     window.addEventListener("gnz:open-cookie-settings", onOpen);
     try {
+      fireEvent.click(screen.getByRole("button",{name:"À propos"}));
       const legal = within(await screen.findByRole("region", { name: "Informations légales et assistance" }));
       fireEvent.click(legal.getByRole("button", { name: "Gérer mes cookies" }));
       expect(onOpen).toHaveBeenCalledTimes(1);
@@ -324,12 +328,11 @@ describe("GaspardNZ native iOS experience", () => {
     render(<Harness />);
     openTab("Plus");
     fireEvent.change(await screen.findByLabelText("Langue"), { target: { value: "EN" } });
+    expect(screen.getByRole("button",{name:"Contact GaspardNZ"})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"About"}));
     const legal = within(await screen.findByRole("region", { name: "Legal information and support" }));
     expect(legal.getByRole("link", { name: "Privacy policy" })).toHaveAttribute(
       "href", "https://gaspardnz.style/confidentialite.html"
-    );
-    expect(legal.getByRole("link", { name: "Support" })).toHaveAttribute(
-      "href", "mailto:gaspardnz.contact@gmail.com"
     );
     expect(legal.getByRole("button", { name: "Manage cookie preferences" })).toBeInTheDocument();
   });

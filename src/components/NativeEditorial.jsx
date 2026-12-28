@@ -178,12 +178,6 @@ export function NativeNews({ initialId = null, onInitialArticleOpened, onContact
         </button>)}
       </div>
     </section>}
-    {onContact && items.length > 0 && <div className="gnz-native-news-contact">
-      <p>{lang === "FR" ? "Un style vous inspire ?" : lang === "EN" ? "Inspired by a style?" : lang === "ES" ? "¿Te inspira este estilo?" : "找到灵感了吗？"}</p>
-      <button type="button" onClick={() => requestArticle(active || items[0])}>
-        {lang === "FR" ? "Parler à Gaspard" : lang === "EN" ? "Talk to Gaspard" : lang === "ES" ? "Hablar con Gaspard" : "联系 Gaspard"} <span aria-hidden="true">→</span>
-      </button>
-    </div>}
     {article && <div className="gnz-native-news-reader" role="dialog" aria-modal="true" aria-label={article.title}>
       <div className="gnz-native-news-reader-card" data-no-tab-swipe>
         <div className="gnz-native-news-reader-scroll">
@@ -193,7 +187,7 @@ export function NativeNews({ initialId = null, onInitialArticleOpened, onContact
         </div>
         </div>
         {onContact && <footer className="gnz-native-news-reader-footer"><button type="button" className="gnz-native-news-reader-contact" onClick={() => requestArticle(article)}>
-            {lang === "FR" ? "Échanger sur ce style" : lang === "EN" ? "Discuss this style" : lang === "ES" ? "Hablar de este estilo" : "咨询此造型"} <span aria-hidden="true">→</span>
+            {lang === "FR" ? "Échanger sur ce sujet" : lang === "EN" ? "Discuss this topic" : lang === "ES" ? "Hablar de este tema" : "讨论此主题"} <span aria-hidden="true">→</span>
           </button></footer>}
       </div>
     </div>}
