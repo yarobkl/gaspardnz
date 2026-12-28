@@ -1,0 +1,74 @@
+name: App Store — read-only preflight 1.0.21
+on:
+  push:
+    branches: [codex/ios-v7-archive-only]
+    paths: [".github/workflows/ios-appstore-preflight-readonly.yml"]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      ASC_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_API_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Read exact app and version state
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet --disable-pip-version-check "PyJWT[crypto]>=2.9,<3"
+          python3 - <<'PY'
+          import base64, json, os, sys, urllib.parse, urllib.request
+          from pathlib import Path
+          key=os.environ.get("ASC_PRIVATE_KEY","")
+          if not key: raise SystemExit("ASC key missing.")
+          p=Path(os.environ["RUNNER_TEMP"])/"appstoreconnect"/"private_keys"/("AuthKey_"+os.environ["ASC_KEY_ID"]+".p8")
+          p.parent.mkdir(parents=True,exist_ok=True)
+          p.write_bytes(key.encode() if key.startswith("-----BEGIN PRIVATE KEY-----") else base64.b64decode("".join(key.split())))
+          p.chmod(0o600)
+          sys.path.insert(0,"ios/scripts")
+          from private_testflight_audience import APP_ID, BUNDLE, get_token, get, all_rows
+          t=get_token()
+          app=get("/v1/apps/"+APP_ID,t)["data"]
+          if app.get("id")!=APP_ID or app["attributes"].get("bundleId")!=BUNDLE: raise SystemExit("App mismatch.")
+          print("STORE_APP",APP_ID,"locale",app["attributes"].get("primaryLocale"),flush=True)
+          versions=all_rows("/v1/apps/"+APP_ID+"/appStoreVersions?"+urllib.parse.urlencode({"filter[platform]":"IOS","limit":200}),t)
+          for v in versions:
+              a=v["attributes"]
+              if a.get("versionString") not in ("1.0.20","1.0.21"): continue
+              print("STORE_VERSION",v["id"],a.get("versionString"),a.get("appStoreVersionState") or a.get("appStoreState"),"release="+str(a.get("releaseType")),flush=True)
+              try:
+                  loc=all_rows("/v1/appStoreVersions/"+v["id"]+"/appStoreVersionLocalizations?limit=200",t)
+                  print("STORE_LOCALES",a.get("versionString"),[(x["id"],x["attributes"].get("locale")) for x in loc],flush=True)
+              except ValueError as e: print("STORE_LOCALES unavailable",str(e),flush=True)
+              try:
+                  b=get("/v1/appStoreVersions/"+v["id"]+"/build",t).get("data")
+                  if b: print("STORE_ATTACHED_BUILD",a.get("versionString"),b["id"],b["attributes"].get("version"),"encryption="+str(b["attributes"].get("usesNonExemptEncryption")),flush=True)
+              except ValueError as e: print("STORE_ATTACHED_BUILD unavailable",str(e),flush=True)
+          pr=all_rows("/v1/preReleaseVersions?"+urllib.parse.urlencode({"filter[app]":APP_ID,"filter[version]":"1.0.21","filter[platform]":"IOS","limit":200}),t)
+          for version in pr:
+              print("STORE_PRERELEASE",version["id"],version["attributes"].get("version"),flush=True)
+              for b in all_rows("/v1/preReleaseVersions/"+version["id"]+"/builds?limit=200",t):
+                  a=b["attributes"]
+                  print("STORE_BUILD",b["id"],a.get("version"),a.get("buildAudienceType"),a.get("processingState"),"expired="+str(a.get("expired")),"encryption="+str(a.get("usesNonExemptEncryption")),flush=True)
+          try:
+              subs=all_rows("/v1/apps/"+APP_ID+"/reviewSubmissions?limit=200",t)
+              for s in subs:
+                  a=s["attributes"]
+                  state=a.get("state")
+                  if state not in ("COMPLETE","CANCELED"):
+                      print("STORE_REVIEW",s["id"],a.get("platform"),state,flush=True)
+          except ValueError as e:print("STORE_REVIEW unavailable",str(e),flush=True)
+          try:
+              req=urllib.request.Request("https://itunes.apple.com/lookup?id="+APP_ID+"&country=fr",headers={"User-Agent":"GaspardNZ-version-check/1.0"})
+              with urllib.request.urlopen(req,timeout=35) as f: public=json.load(f)
+              exact=[r for r in public.get("results",[]) if str(r.get("trackId"))==APP_ID and r.get("bundleId")==BUNDLE]
+              print("STORE_PUBLIC_FR",[(r.get("version"),r.get("currentVersionReleaseDate")) for r in exact],flush=True)
+          except Exception as e:print("STORE_PUBLIC_FR unavailable",type(e).__name__,flush=True)
+          print("STORE_PREFLIGHT_END read-only; no upload or submission.",flush=True)
+          PY
